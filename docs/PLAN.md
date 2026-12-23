@@ -1,156 +1,164 @@
-# GroundCheck Plan: Weeks 1–2
+# GroundCheck Plan (v2, rewritten 2026-12-23)
 
-**Scope:** a RAG baseline over SEC 10-K filings, plus tooling for a hand-labeled,
-claim-level test set. No GPU, no fine-tuning, **$0 spend**.
+## Goal
 
-## Ground rules
+GroundCheck is a hallucination checker that sits beside any RAG chatbot. Given a source
+document, a question and the chatbot's answer, it splits the answer into single claims
+and labels each one **supported**, **contradicted**, **unsupported** or **uncertain**,
+quoting the exact line of the document that decides it. When claims fail, it can offer a
+corrected answer (unsupported claims removed or rewritten from supported evidence only,
+then re-checked by the verifier).
 
-- **No fabricated gold labels.** Claims or questions may be drafted by a model or by
-  Claude, but a label only counts once a human has confirmed it. This is enforced in
-  code: export keeps only `confirmed=True` claims.
-- **No made-up results.** README numbers stay "TBD" until a real run produces them.
-- **SEC fair access.** A `SEC_USER_AGENT` header ("Name email") is sent on every
-  request, requests stay at ≤5 per second, everything is cached on disk, and no file is
-  ever re-downloaded.
-- **$0 budget.** Local models run through Ollama. Any provider marked paid is refused
-  unless `--allow-paid` is passed.
-- **Secrets** live only in env vars or a gitignored `.env`.
-- Small, focused commits. Tests are required for the parser, the chunker, and label
-  schema validation.
+Two things must both be true:
 
-## Decisions
+1. **A usable tool:** upload a document, paste a question and the chatbot's answer, get
+   per-claim verdicts with evidence quotes. Later: a local API and a browser side panel
+   so no pasting is needed.
+2. **Measured honestly:** a hand-labeled claim-level test set over SEC 10-Ks, plus public
+   hallucination datasets, so every accuracy and latency number in the README is real and
+   every weakness is stated.
 
-| Topic | Decision |
-|---|---|
-| Companies | AAPL, MSFT, AMZN, JPM, XOM, JNJ, WMT, BRK-B in `config/companies.yaml` |
-| Filings | Each company's latest 10-K, with **pinned accession numbers**. Fiscal years are not aligned; `fiscal_year_end` is recorded per company. |
-| Labeled set | Drawn from AAPL, MSFT, AMZN, WMT, XOM, JNJ: **~10 candidate questions per company (~60 items)** |
-| BRK-B | Parser stress test only, not in the labeled set |
-| JPM | Indexed and parsed (`role: unlabeled`); not in the labeled set |
-| Missing Item section | Logged as a WARNING (never silently skipped) |
-| Vector store | FAISS `IndexFlatIP` (exact cosine), **one index per company** |
-| Embeddings | `BAAI/bge-small-en-v1.5`, on CPU or Apple MPS (`bge-base-en-v1.5` selectable) |
-| Retrieval | Variants in `config/retrieval.yaml`: dense, contextual headers, hybrid BM25 + RRF, optional `bge-reranker-base`. Default `hybrid` (provisional until `eval-retrieval --compare` runs on the Mac) |
-| LLM | Ollama (local) first. No paid adapter in Weeks 1–2. |
-| Default model | `llama3.2:3b`: the MacBook Air M3 has 8 GB RAM, so a 3B model is what fits comfortably. |
-| Rounding rule | Supported only if the source value rounds correctly to the claim's own precision. Unit or scale mistakes count as **contradicted**. |
-| Workflow | One pull request per day of work; you review and merge it yourself |
-| Committed data | `data/chunks/*.jsonl`, question files, candidate JSONL, labels |
+The product is a research prototype, not a commercial service. It is built for a
+portfolio (applied AI / ML engineering roles). Its edge is rigor and a working demo, not
+the idea.
 
-## Pipeline
+## Ground rules (unchanged unless noted)
 
-```
-resolve-filings → download → parse → chunk → index (per company) → retrieve
-                                                             ↓
-                         generate_candidates.py (Ollama) → candidates JSONL
-                                                             ↓
-                                       label CLI → labels JSONL → gold export
-```
+- **$0 spend, strictly.** Local models (Ollama, Hugging Face on the Mac, Colab free GPU).
+  No paid APIs, no API keys, no paid judge. Cost per 1,000 checks is $0 for local models;
+  any hosted-model figure is a clearly labeled estimate from config/prices.yaml.
+- **No fabricated labels.** Only the human confirms gold labels. Claude may explain a
+  passage or point to relevant sentences, but never writes gold labels. The `--suggest`
+  option stays OFF for any label that goes into reported numbers (anchoring bias).
+- **No made-up results.** README and RESULTS.md numbers come from `groundcheck report`
+  after real runs. Expected accuracy ranges below are hypotheses, never published as results.
+- **SEC fair access:** SEC_USER_AGENT header, at most 5 requests per second, cache on disk.
+- **No attribution lines** in commits or PR descriptions (see CLAUDE.md).
+- **Secrets** only in env vars or a gitignored .env.
+- Tests for new logic; CI stays green; one focused PR per phase, reviewed and merged by
+  the human.
+- Hardware: M3 MacBook Air, 8 GB RAM (about 5.3 GiB usable GPU memory), fanless. Use
+  batching, `--cooldown-seconds`, `caffeinate`, and keep heavy jobs short.
 
-### Modules
+## Current status (update this when work lands)
 
-1. **edgar.** `requests` plus a small rate limiter (≤5 req/s). `resolve-filings` reads
-   `data.sec.gov/submissions/CIK##########.json` and prints each company's latest 10-K
-   accession number, filing date, primary document and fiscal year end, which you then
-   pin in config. `download` fetches from `/Archives/edgar/data/...`, skips files that
-   already exist, writes atomically, and records URL, sha256 and timestamp in
-   `meta.json`. It refuses to run while any accession number is unpinned.
-2. **parsing.** BeautifulSoup + lxml. Filing HTML becomes clean text; tables become
-   pipe-delimited rows inside `[TABLE]…[/TABLE]`, with colspan expanded, `$`/`%` cells
-   merged, and `(1,234)` kept verbatim. The text is split into Item sections, handling
-   the duplicate headings from the table of contents. Expected items are 1, 1A, 7 and 8.
-3. **chunking.** A `Chunker` interface. The baseline is `FixedSizeChunker`: prose is
-   chunked at 250 words with 50 words of overlap. Table blocks are chunked separately,
-   with a smaller size, split only on row boundaries, and each piece repeats the header
-   row. This keeps every chunk under bge-small's 512-token limit. Chunk IDs are
-   deterministic, and chunks never cross sections. A later `TableAwareChunker` plugs in
-   behind the same interface for comparison.
-4. **retrieval.** An `Embedder` interface (bge-small in practice, a hashing fake in
-   tests). There is one FAISS index per company, so every question gets its full `top_k`
-   from the right filing. Recall@{1,3,5,10} and section-hit@k are measured against
-   human-written gold evidence strings.
-5. **llm.** An `LLMProvider` interface with `OllamaProvider` (plain HTTP to the local
-   server, temperature 0, fixed seed, and model digest and runtime version recorded) and
-   `FakeProvider` for tests. The paid-call guard sits in the provider factory. Responses
-   are cached on disk by request hash.
-6. **generation.** `scripts/generate_candidates.py` is a standalone script that runs on
-   your Mac or on Colab. It writes JSONL: question, retrieved passages, answer, model
-   name, digest and version, prompt version, and retrieval config. It's resumable and
-   batched (`--batch-size`, `--limit`, `--sleep-between-batches`), so the fanless
-   MacBook Air can cool down between batches.
-7. **labeling.** A pydantic schema plus a terminal CLI that labels claim by claim
-   (supported / contradicted / unsupported), with evidence span offsets checked against
-   the passage text. The optional `--draft-claims` produces unconfirmed claim splits from
-   the local model.
+- Built and tested (621 tests, CI): EDGAR download; parsing of Items 1, 1A, 7, 8 including
+  cross-reference recovery for JPM and XOM; chunking; per-company FAISS indexes; retrieval
+  variants (default hybrid dense plus BM25 with RRF); local LLM layer; generation in three
+  modes (rag, no-context, wrong-context); claim splitter with validator; labeling CLI;
+  verifiers (numeric rules, prompted LLM, MiniCheck, HHEM, fine-tuned DeBERTa code);
+  evaluation harness, error report, report generator, training-data builder, Gradio demo,
+  one-command pipeline, doctor.
+- Candidate generation has been run: about 243 unlabeled claims over six companies. It
+  is short on yes_no and unanswerable claims (those question types yield few claims) and on
+  wrong-context claims.
+- Labeling has just started. Confirmed labels: a handful (target below).
+- NOT done: any measured verifier accuracy; retraining the fine-tuned model on the new
+  JPM + BRK-B split; the cascade and "uncertain" label; any-document upload; corrected
+  answers; check API; browser extension; tests on public datasets.
+- Known issues: (1) abstention-style claims such as "the output is not available" still
+  pass the claim filter and show up on the labeling screen; (2) the numeric verifier cannot
+  tell "percent" from "percentage points"; (3) HHEM input truncation is not counted;
+  (4) table and multi-step retrieval recall is weak (about 0.33 for tables at R@5);
+  (5) items listed under "Needs verification on a Mac" in docs/DESIGN.md.
 
-### Candidate question mix
+## Labeling policy
 
-The ~10 questions per labeled company are a deliberate mix of types, each tagged with
-`qtype`:
+- Target: **100 confirmed claims minimum** (stretch 300, balanced across supported,
+  contradicted, unsupported). Sessions of 20 to 30 claims; labels are saved as you go.
+- **Early check at about 40 labels:** run `groundcheck eval-verifiers` and `error-report`
+  to see where each verifier stands before labeling further.
+- Judge each claim only against the retrieved passages shown (docs/labeling_guide.md).
+  Abstention claims ("not available", "I don't have information") are invalid (`x`).
+- The human may paste the claim and ask Claude to quote the sentences relevant to it; the
+  human decides the label. Claude does not give verdicts for gold labels.
 
-| qtype | Example shape |
-|---|---|
-| `numeric_lookup` | "What was total net sales in fiscal year X?" |
-| `table` | A value that only appears in a financial table |
-| `multi_step` | A difference, ratio or growth rate between two reported values |
-| `yes_no` | "Did the company repurchase shares during the year?" |
-| `temporal` | A comparison across years or periods, or fiscal vs calendar year |
-| `unanswerable` | A plausible question the filing does not answer |
+## Architecture of the product
 
-Claude may draft question wording for you to edit. **You** write every gold evidence
-string.
+Pipeline for one check:
 
-## Day-by-day
+1. **Ingest** the source document (10-K parser for filings; generic PDF/text/markdown
+   loader for anything else) into chunks and an in-memory or on-disk index.
+2. **Split** the answer into atomic claims (existing splitter and validator).
+3. **Retrieve** evidence per claim (hybrid retrieval, wider top-k for a single document).
+4. **Verify with a cascade**, cheapest first:
+   - numeric/date/unit rules (finnum) when the claim has figures;
+   - a fast trained checker (HHEM and/or MiniCheck, or the fine-tuned model);
+   - the local prompted LLM judge only for claims the earlier steps cannot settle;
+   - otherwise return **uncertain**. Thresholds are set from labeled data (calibration).
+5. **Evidence rule:** a supported or contradicted verdict must cite a span that exists
+   verbatim in the document; anything else is downgraded to uncertain.
+6. **Correct (optional):** drop unsupported/contradicted claims or rewrite only from
+   supported evidence, then run the verifier on the rewrite before showing it.
+7. **Present:** per-claim table, highlighted answer text, the passages that were searched
+   (so a retrieval miss is visible), and the confidence/uncertain state.
 
-| Day | Work | Handoff to you |
-|---|---|---|
-| 1 | Scaffold: pyproject, ruff, pytest, CI, README skeleton, this plan, DESIGN.md | — |
-| 2 | Config models, EDGAR client, rate limiter, `resolve-filings`, `download` (tests use mocked HTTP) | — |
-| 3 | HTML → text, tables → rows, synthetic fixtures, tests | — |
-| 4 | Item section splitter (TOC handling, missing-section warnings), tests | Pin accession numbers; download + parse locally; send warnings |
-| 5 | Parser fixes from the real filings; fixed-size chunker with table handling; tests | — |
-| 6 | Embedder, per-company FAISS indexes, `retrieve` command | — |
-| 7 | Recall@k and the question file format | Write ~30 retrieval questions with gold strings; run recall |
-| 8 | LLM interface, Ollama adapter, paid-call guard, cache | — |
-| 9 | `generate_candidates.py`, Colab notebook, `running_locally.md`; label schema + tests | — |
-| 10 | Labeling CLI, gold export, `labeling_guide.md` | Generate the ~60 candidates, commit them, label a ~10-item pilot |
+Targets (goals to be measured, not promises): median check under about 1 second per claim
+for the cheap path on the Mac; clear reporting of p50/p95 latency per verifier.
 
-**If we fall behind,** cut `--draft-claims` and the rich terminal UI first (plain
-`input()`/`print` is enough).
+## Phases
 
-## Open questions
+- [x] **Phase 0: Foundation.** Pipeline, labeling tools, verifiers, evaluation, demo.
+- [ ] **Phase 1: Gold set and first measurement.** Human labels 40, then 100. Claude Code
+      first fixes the abstention-claim filter (known issue 1) and, if needed, drafts more
+      yes_no/unanswerable questions for more claims. Run `eval-verifiers` and `error-report`.
+      Done when: 100 confirmed labels exported, per-verifier accuracy and per-class recall
+      measured, results reviewed together.
+- [ ] **Phase 2: Cascade and "uncertain".** Add a cascade verifier (rules, fast checker,
+      LLM judge) with a confidence score and calibrated thresholds; evaluate accuracy and
+      latency against each single verifier. Skeleton can be built before labels finish;
+      thresholds need labels.
+- [ ] **Phase 3: Any-document ingestion.** Generic loader for PDF (free library such as
+      pypdf or PyMuPDF), txt and markdown; section-free chunking; in-memory index; keep the
+      10-K path unchanged. Add tests with small fixtures.
+- [ ] **Phase 4: Check service and app.** A `check` function and CLI taking (document,
+      question, answer); a local API (FastAPI, new optional extra) and an upload-and-paste
+      web app showing the per-claim verdict table, highlighted evidence quotes and searched
+      passages. Existing Gradio demo may be extended instead of replaced.
+- [ ] **Phase 5: Corrected answers.** Remove/rewrite from supported evidence, then
+      re-verify; report how often the rewrite itself fails verification.
+- [ ] **Phase 6: Evaluation beyond the gold set.** (a) 10-K gold set results for every
+      verifier and the cascade; (b) public hallucination datasets (for example RAGTruth,
+      HaluEval, LLM-AggreFact; confirm availability and licenses first, free downloads
+      only) to test generalization outside 10-Ks; (c) retrain the fine-tuned verifier on
+      Colab with the JPM + BRK-B split; (d) one-off upper-bound run of a larger open model
+      on Colab free GPU, reported as an upper bound, never used to write or fix labels;
+      (e) `groundcheck report` regenerates README and RESULTS.md.
+- [ ] **Phase 7 (stretch): Browser side panel.** Chrome extension for ONE chatbot site that
+      reads the latest question and answer from the page and calls the local API.
+      The source document is still supplied to GroundCheck once. Only after Phase 6.
+- [ ] **Phase 8: Polish.** README with real results table and limitations, a short demo
+      video, MODEL_CARD, THREATS_TO_VALIDITY, INTERVIEW_NOTES updated; then resume/LinkedIn
+      bullets from measured numbers only. Optional: remove co-author lines from old git
+      history (deferred; do only when nothing else is running).
 
-- [ ] Accession numbers and fiscal year ends: to be filled from `resolve-filings` (Day 4).
-- [ ] Retrieval questions and gold evidence strings (Day 7).
+## Hypotheses (unmeasured; do not publish as results)
 
-## Resolved
+Rough guesses to compare against reality, from how similar systems tend to behave:
+numeric claims about 90-95 percent; supported vs not-supported about 80-90 percent; three
+labels combined about 70-80 percent; contradicted recall the weakest (about 50-70 percent);
+tables and multi-step claims below average. If measured numbers are lower, the error report
+decides what to fix (retrieval, claim splitting, thresholds, training data, cascade).
 
-- [x] RAM: 8 GB, so the default model is `llama3.2:3b` (Day 2).
+## Honest limits to state in the README
 
-## Risks
+- A checker is not a guarantee; it reports its own measured error rate and can say
+  "uncertain".
+- Measured only on 8 SEC 10-Ks (6 in the test set) plus any public datasets actually run;
+  other document types are unvalidated until Phase 6(b).
+- Small local models (3B) on an 8 GB laptop are limited; the larger-model run shows how much.
+- A single human annotator and a small label set mean wide error bars.
+- Verification against retrieved passages can fail because retrieval missed the evidence;
+  the app shows searched passages for that reason.
 
-- **The CIKs in `config/companies.yaml` were typed in by hand**, not looked up here
-  (sec.gov is unreachable from the sandbox). `resolve-filings` prints SEC's name for
-  each CIK; check it before pinning.
+## Decision log
 
-- **This sandbox can't reach sec.gov or huggingface.co** (the proxy rejects the
-  connection). Downloading, real parsing checks, embedding and generation all run on
-  your machine. In the sandbox the parser is tested only against synthetic fixtures,
-  which may miss real-world quirks.
-- **HTML differs by filing agent** (e.g. Workiva vs Donnelley). Section detection may
-  miss headings; the missing-section warnings are the tripwire.
-- **Pipe tables lose multi-level headers,** which may hurt numeric claims. The later
-  table-aware chunker comparison should measure this.
-- **Word counts only approximate tokens.** The smaller table chunk size reduces the risk
-  of truncation; chunk token lengths get checked once the tokenizer is available locally.
-- **Gold-string matching for recall is exact** (after whitespace normalization), so
-  text normalization has to be identical on both sides.
-- **Local model nondeterminism.** Even at temperature 0 with a fixed seed, outputs can
-  change across Ollama versions or hardware. The digest and runtime version are
-  recorded, and the committed JSONL is the source of truth.
-- **Small local models** may refuse or answer tersely, which shifts the mix of claim
-  types compared with frontier models.
-- **One annotator** means there's no inter-annotator agreement number. Consider
-  double-labeling a subset later.
-- **Thermal throttling** on the fanless MacBook Air makes generation slow; batching and
-  resume address this.
+- 2026-12-23: Direction broadened from a 10-K benchmark to a usable any-document checker,
+  with the benchmark kept as the proof of accuracy. Cascade plus "uncertain" label chosen
+  to reach speed and precision on a $0, 8 GB laptop.
+- 2026-12-23: Gold labels stay 100 percent human; Claude may only quote relevant
+  sentences. Label target lowered to 100 minimum (stretch 300) with an early check at 40.
+- 2026-12-23: Browser side panel is a late stretch for one site, after evaluation.
+- Earlier decisions (companies, pinned filings, chunk sizes, default hybrid retrieval,
+  llama3.2:3b, rounding rule, training split) are recorded in docs/DESIGN.md and
+  docs/archive/PLAN_weeks1-2.md.

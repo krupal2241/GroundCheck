@@ -19,6 +19,8 @@ fine-tuned model, compared on accuracy, latency and cost per 1,000 checks.
 > **Status:** the full pipeline, labeling tools, verifiers, evaluation, report generator
 > and demo are built and tested offline. **No benchmark numbers yet:** they appear below
 > only after real runs on the hand-labeled set (`groundcheck report` fills them in).
+>
+> Roadmap and current status: see docs/PLAN.md.
 
 ## Architecture
 
