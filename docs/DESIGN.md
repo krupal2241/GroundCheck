@@ -1899,6 +1899,163 @@ unverified. The default variant stays `hybrid`.
   or wrong-context candidates.
 - **The pipeline's default verifiers** are now numeric, prompted, hhem, minicheck.
 
+## Product layer (branch `product-layer`), Parts A to F
+
+Built after the plan was rewritten (docs/PLAN.md, v2): GroundCheck becomes a checker for
+any document, with the 10-K benchmark as the proof of accuracy. Nothing here has been
+run on real models, and nothing here is a measured result: every threshold is provisional.
+
+### A. Labeling-screen fixes (`generation/claims.py`, `generation/refilter.py`)
+
+- **Abstentions of the form "X is not available."** `META_RE` only caught abstentions
+  that mention the passages, the model, or "information/data" ("is not provided").
+  The real case was "ExxonMobil's 2025 oil-equivalent output from the Permian Basin is not
+  available." (Ironically the filing does state it: 1.6 Moebd, so the answer was wrong
+  to abstain; question XOM-H19 tests exactly this.) `UNAVAILABLE_RE` now also rejects a
+  sentence that *ends* in "is/are/was/were/remains (currently) not available / not
+  disclosed / not reported / not known / not found / not listed / unavailable /
+  undisclosed", optionally followed by a reference to the source ("... in the filing",
+  "... in the provided passages"), and "is unknown / unclear / not clear" **only** with
+  such a source reference. Validator version `claims-validator-v3`.
+- **Borderline decisions.** (1) The phrase must end the sentence, so "Shares of Class B
+  stock are not available for public trading" and "The company's results are not
+  available for 2019" are kept: they continue after the phrase and read as filing facts.
+  (2) Bare "is unknown" / "is unclear" without a source reference are kept ("The cause of
+  the outage is unknown" can be a filing fact). (3) Active "did not report / did not
+  disclose" is kept ("Walmart did not report a goodwill impairment charge"): the company
+  not doing something is a claim about the company. (4) A fact that is genuinely
+  unavailable and phrased as a bare sentence ("The figure is not available.") is rejected
+  even if it is "about the company"; that is the price of catching the real example.
+  The tests are in `tests/test_abstention_filter.py`.
+- **`groundcheck refilter-candidates`** re-applies the *current* validator to the already
+  generated candidates, no LLM call. A claim that now fails is removed from the
+  candidate's `claims` (so `label-plan` and `label` skip it) and recorded in
+  `claim_filter.rejections` with a reason starting "refilter (claims-validator-v3)", and
+  `claim_filter.refiltered_with` is set. Claim IDs never change. A claim that has any
+  record in `data/labels/labels.jsonl` is never touched (listed in the report instead);
+  the label file is only read. `--dry-run` prints what would be rejected and writes
+  nothing. Files are rewritten atomically (`.part` then rename).
+- **`data/questions/candidate_questions_2.yaml`**: 30 AI-drafted questions (ids `H01` to
+  `H30`, five per company), mostly yes_no and unanswerable, some table and temporal.
+  Every unanswerable question's note records what was searched in `data/parsed/<T>.txt`
+  and found absent; every other note quotes the filing text it rests on. Generation was
+  not run. Use `python scripts/generate_candidates.py --questions
+  data/questions/candidate_questions_2.yaml`; existing candidate IDs are skipped, never
+  overwritten.
+
+### B. The cascade verifier (`verify/cascade.py`, `verify/calibrate.py`, `config/verify.yaml`)
+
+- **Stages**, cheapest first: numeric rules (only for a claim with figures, only a
+  confident supported/contradicted verdict is accepted; "not found" is not), a fast
+  checker (`hhem`, `minicheck` or `finetuned`, by name in the config), then the prompted
+  LLM judge, only for what the earlier stages could not settle; otherwise `uncertain`.
+  A stage may abstain and a stage set to `null` is skipped.
+- **Fast stage**: P(supported) >= `support_at` is supported; <= `reject_at` is not
+  supported. HHEM and MiniCheck are binary models and never produce `contradicted`
+  (enforced in the cascade even if a stand-in does). A three-way model's own
+  `contradicted` is accepted.
+- **Judge stage**: accepted when the JSON parsed and the model's stated confidence is at
+  least `min_confidence`. A 3B model's stated confidence is not calibrated; the threshold
+  only filters, it does not make the number a probability.
+- **Evidence rule**: a supported or contradicted verdict must cite a span that is an exact
+  substring of a retrieved passage at the stated offsets, else it is downgraded to
+  `uncertain` (`details["downgraded"]`). Every result records which stage decided, its
+  confidence and each stage's latency (`details["stage_latency_ms"]`).
+- **`uncertain` in the evaluation** (`verify/evaluate.py`): it is a verdict label but never
+  a gold label. It gets its own confusion-matrix column (only when it occurs, so earlier
+  result files keep their shape), counts as not-correct in plain accuracy and in binary
+  accuracy (even when the gold label is "not supported"), and is reported as `coverage`
+  (claims with a verdict) and `selective_accuracy` / `selective_binary_accuracy`
+  (accuracy on those). `--verifier cascade` works in `eval-verifiers`, with
+  `--verify-config`.
+- **`groundcheck calibrate-cascade`**: runs each stage once per gold claim (the fast and
+  judge stages are skipped for claims the numeric rules settle, since that does not depend
+  on a threshold), then replays the decision rule offline over a grid (support_at 0.50 to
+  0.95, reject_at 0.05 to 0.50, judge min_confidence 0.5 to 0.9). It maximizes selective
+  accuracy among combinations with coverage >= `--min-coverage` (default 0.8; ties: higher
+  coverage); if none reaches it, it proposes the highest coverage and warns. It refuses to
+  run on fewer than 30 gold labels unless `--force`, prints a `config/verify.yaml` block
+  and writes it only with `--write`. The thresholds are fitted and measured on the same
+  labels, so the number it prints is optimistic. `--skip-judge` avoids the LLM calls.
+- **The shipped thresholds** (`support_at 0.8`, `reject_at 0.2`, judge `min_confidence
+  0.6`, numeric confidence 0.9) are provisional, uncalibrated first guesses. Results
+  carry `thresholds_provisional: true` and the CLI says so.
+
+### C. Any-document ingestion (`ingest/`)
+
+- **Loaders** for `.txt`, `.md`, `.html` and `.pdf`. All: non-breaking and zero-width
+  characters removed, runs of spaces collapsed, lines inside a paragraph joined,
+  paragraphs split on blank lines. Markdown: headings, list bullets, emphasis and link
+  syntax removed. HTML: the existing `html_to_text` (scripts dropped, tables as pipe
+  rows, which the chunker treats as table chunks). PDF: `pypdf` imported lazily (`[app]`
+  extra), hyphenated line breaks joined, page-number-only lines dropped ("12", "Page 3
+  of 10"), encrypted and text-less (scanned) PDFs refused with a clear message.
+- **No 10-K assumptions.** The text becomes a one-section `ParsedFiling` (item "doc") and
+  goes through the same `FixedSizeChunker` (prose 250 words, 50 overlap), so chunk text
+  and token rules are identical. The pseudo-ticker is `doc-<first 8 hex of the text's
+  sha256>`, so chunk IDs (`doc-1a2b3c4d-doc-p0000`) are deterministic.
+- **Position map**: `IngestedDocument.locate(quote)` returns the paragraph or page label
+  ("page 3", "paragraph 12") and character offset, so an evidence quote can say where it
+  came from.
+- **In-memory index** (`ingest/index.py`): the existing retrieval variants (default
+  hybrid: dense + BM25 with RRF) built in memory, no files; the embedder is injectable;
+  rerankers are switched off (a second model for one small document). `--variant bm25`
+  needs no model.
+- **Guards**: files over 25 MB (checked before reading) and documents over 4 million
+  characters of text are refused with a message saying what to do; empty files and
+  unsupported extensions have their own errors.
+
+### D. Check service, CLI, API and app (`check/`, `demo/check_tab.py`)
+
+- **`check(document, question, answer, verifier="cascade", top_k=8, correct=None)`**
+  (`CheckEngine.check`): ingest, split the answer into claims (the existing splitter and
+  validator; an abstaining answer makes no claim and no LLM call), retrieve the top-k
+  passages per claim, verify each, return a `CheckResult` (pydantic): per claim the
+  verdict, confidence, evidence quote with chunk offsets and file position, the passages
+  that were searched (so a retrieval miss is visible), the deciding stage and latencies;
+  a summary count per verdict; the answer split into sentences coloured by the worst
+  verdict of the claims that map to them (a claim is a paraphrase, so the mapping is by
+  word overlap, and a sentence with no mapped claim is left plain); total timing.
+  `confidence` is the cascade's, else P(supported) for supported and 1 - P(supported)
+  otherwise. top_k is 8 by default: one small document, recall matters more than for the
+  10-K runs (5).
+- **CLI**: `groundcheck check --doc FILE --question ... --answer ... [--answer-file F]
+  [--json] [--verifier NAME] [--top-k N] [--correct remove|rewrite] [--dry-run]`.
+  `--dry-run` swaps in a fake LLM, hashing embedder and fake verifier: a smoke test with
+  no Ollama and no model download.
+- **API** (`groundcheck serve`): FastAPI, uvicorn and python-multipart (`[app]` extra,
+  imported lazily). `GET /health`, `POST /documents` (multipart upload, returns an id and
+  keeps the index in memory), `POST /documents/text`, `POST /check` (document id or raw
+  text). One check at a time (a lock: the models are not thread-safe). It listens on
+  127.0.0.1 only and refuses any other host, because it has no authentication.
+- **App**: the Gradio demo gets a second tab, "Check any document" (the 10-K tab is
+  unchanged): upload, question, answer, verifier and corrected-answer dropdowns, a
+  per-claim table with coloured verdicts, the highlighted answer and an expandable list of
+  searched passages per claim. Still 127.0.0.1 only, no share link.
+
+### E. Corrected answers (`check/correct.py`)
+
+- **remove** (default, deterministic): the supported claims in their original order, each
+  ended with a full stop; every other claim is listed with a reason (contradicted: with the
+  contradicting quote; uncertain: the checker could not decide; unsupported: no evidence).
+  If nothing is supported the answer is a fixed sentence saying so.
+- **rewrite**: the local LLM is given the question and only the supported claims with their
+  quotes. The rewrite is then split into claims and run through the same verifier. If it is
+  empty, much longer than its facts, cites "[n]", makes no checkable claim, or any of its
+  claims is not supported, the result falls back to `remove` and records `fallback_reason`,
+  `rechecked` and `recheck_passed`. A rewrite is shown only if it passed its own re-check.
+  An `uncertain` claim is removed like an unsupported one.
+- The corrected answer is only as reliable as the verifier. It is a convenience, not a
+  guarantee of truth.
+
+### F. Housekeeping
+
+`groundcheck doctor` reports the `[app]` extra (fastapi, uvicorn, pypdf) as a WARN when it
+is missing. `tests/test_properties.py::test_aliases_are_the_same_amount_in_other_units`
+used a relative tolerance of 1e-9 and Hypothesis found `n=999999999 thousand`: the alias
+`1000` for 999.999999 is rounded to three decimals, a relative error of exactly 1e-9. The
+tolerance is now 1e-8 (the code was not changed).
+
 ## Needs verification on a Mac
 
 Nothing below could be checked without real models, which were deliberately not run.
@@ -1935,3 +2092,24 @@ Nothing below could be checked without real models, which were deliberately not 
 9. **Number aliases on questions that contain amounts.** None of the 30 retrieval
    questions has one, so the flag is untested on real retrieval. Add a few such
    questions before deciding.
+10. **Real PDF extraction on a messy PDF.** The PDF loader is tested on a tiny generated
+    PDF only. Try a real two-column report and a scanned one: check that paragraphs are
+    not interleaved across columns, headers and footers do not leak in, and a scanned PDF
+    gives the clear "no extractable text" error rather than an empty result.
+11. **Cascade latency on real models.** Run `groundcheck eval-verifiers --verifier cascade`
+    once the gold set exists, and read p50 and p95 against HHEM alone and the prompted
+    judge alone. Check how often the judge stage is reached (`details["stage_latency_ms"]`
+    in `results/predictions/cascade.jsonl`) and whether the numeric stage's confident
+    verdicts are right (it has no opinion on units "percent" vs "percentage points").
+12. **The API and the app with real models.** `groundcheck serve` and the "Check any
+    document" tab were only run with fakes. Start them with Ollama, `[embed]` and
+    `[verifiers]` installed, check a real 10-K excerpt and a PDF, and watch memory: the
+    cascade holds HHEM, the embedder and the LLM at once on an 8 GB machine.
+13. **`calibrate-cascade` once labels exist.** It has only run on synthetic data. With
+    at least 30 (better 100) confirmed gold labels, run it, read the printed coverage and
+    selective accuracy, and remember they are measured on the labels they were fitted on.
+14. **`refilter-candidates` on the real candidates.** Run `--dry-run` first and read every
+    rejected claim: confirm each is a genuine abstention and none is a filing fact. Check
+    that the claims already in `data/labels/labels.jsonl` are listed as skipped, not
+    changed. The 30 new questions (`candidate_questions_2.yaml`) have not been generated.
+

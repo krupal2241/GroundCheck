@@ -229,3 +229,13 @@ def test_check_tab_renders_table_answer_and_passages(tmp_path):
         with pytest.raises(ConfigError, match=message):
             check_tab.run_check(eng, *args)
     assert "<mark" not in check_tab.render_answer(result.model_copy(update={"answer_segments": []}))
+
+
+def test_doctor_warns_when_the_app_extra_is_missing():
+    from groundcheck.doctor import check_extras
+
+    checks = {c.name: c for c in check_extras(lambda name: name in {"fastapi", "uvicorn"})}
+    assert checks["extra [app]"].status == "warn" and "pypdf" in checks["extra [app]"].detail
+    assert "[app]" in checks["extra [app]"].fix
+    everything = {c.name: c for c in check_extras(lambda name: True)}
+    assert everything["extra [app]"].status == "ok"
