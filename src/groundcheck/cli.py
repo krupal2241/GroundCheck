@@ -16,6 +16,7 @@ from collections import Counter
 from pathlib import Path
 
 from groundcheck import __version__
+from groundcheck.check.examples import DEFAULT_EXAMPLES_DIR
 from groundcheck.chunking.base import (
     DEFAULT_CHUNKS_DIR,
     chunks_path,
@@ -735,6 +736,8 @@ def _engine(args: argparse.Namespace):
         verifier_options(args),
         retrieval_variant=getattr(args, "variant", None),
         dry_run=args.dry_run,
+        max_documents=getattr(args, "max_documents", None),
+        log=getattr(args, "log", None),
     )
 
 
@@ -755,9 +758,41 @@ def cmd_check(args: argparse.Namespace) -> int:
 def cmd_serve(args: argparse.Namespace) -> int:
     from groundcheck.check.api import create_app, run_server
 
-    app = create_app(_engine(args), default_verifier=args.verifier, top_k=args.top_k)
+    args.log = lambda message: print(f"[groundcheck] {message}", flush=True)
+    engine = _engine(args)
+    if args.warmup:  # load everything now, so the first real request is fast
+        engine.warmup(args.verifier)
+    app = create_app(engine, default_verifier=args.verifier, top_k=args.top_k)
     print(f"GroundCheck API on http://{args.host}:{args.port}  (POST /documents, POST /check)")
+    if not args.warmup:
+        print("Models load on the first request (use --warmup to load them now).")
     run_server(app, args.host, args.port)
+    return 0
+
+
+def cmd_bench_check(args: argparse.Namespace) -> int:
+    from groundcheck.check.bench import bench_check, format_table, write_report
+    from groundcheck.check.examples import load_examples
+
+    _check_cooldown(args)
+    if args.runs < 1:
+        raise ConfigError("--runs must be at least 1")
+    engine = _engine(args)
+    report = bench_check(
+        engine,
+        load_examples(args.examples),
+        verifier=args.verifier,
+        top_k=args.top_k,
+        runs=args.runs,
+        correct=args.correct,
+        cooldown_seconds=args.cooldown_seconds,
+        dry_run=args.dry_run,
+    )
+    path = write_report(report, args.results_dir)
+    print(format_table(report))
+    print(f"Wrote {path} ({report['checks_timed']} timed checks; warm-up excluded)")
+    if args.dry_run:
+        print("NOTE: --dry-run used offline stand-ins; these are not real-model timings.")
     return 0
 
 
@@ -1421,8 +1456,33 @@ def build_parser() -> argparse.ArgumentParser:
     )
     serve.add_argument("--host", default="127.0.0.1", help="refused unless 127.0.0.1/localhost")
     serve.add_argument("--port", type=int, default=8000)
+    serve.add_argument(
+        "--warmup",
+        action="store_true",
+        help="load the verifier, embedder and LLM now with one tiny check (needs Ollama for "
+        "the real LLM), so the first real request is not slow",
+    )
+    serve.add_argument(
+        "--max-documents",
+        type=int,
+        default=None,
+        help="documents (with indexes) kept in memory; the least recently used are dropped "
+        "(default 16)",
+    )
     add_check_options(serve)
     serve.set_defaults(func=cmd_serve)
+
+    bench = subparsers.add_parser(
+        "bench-check",
+        help="time the whole check path stage by stage over examples/ (writes "
+        "results/check_latency.json)",
+    )
+    bench.add_argument("--examples", type=Path, default=DEFAULT_EXAMPLES_DIR)
+    bench.add_argument("--runs", type=int, default=3, help="timed passes over the examples")
+    bench.add_argument("--results-dir", type=Path, default=DEFAULT_RESULTS_DIR)
+    add_check_options(bench)
+    add_cooldown_option(bench, "between passes")
+    bench.set_defaults(func=cmd_bench_check)
 
     errors = subparsers.add_parser(
         "error-report",

@@ -14,6 +14,7 @@ injectable, so tests run on fakes and the real models are only loaded on first u
 
 import re
 import time
+from collections import OrderedDict
 from collections.abc import Callable
 from pathlib import Path
 
@@ -44,6 +45,13 @@ SENTENCE_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"“(])")
 SEVERITY = {"contradicted": 3, "unsupported": 2, "uncertain": 1, "supported": 0}
 
 Document = IngestedDocument | Path | str  # str = the document's text
+
+DEFAULT_MAX_DOCUMENTS = 16  # documents (with their indexes) kept in memory
+DEFAULT_MAX_CHARS = 20_000_000  # and their total text; the oldest-used are evicted first
+WARMUP_TEXT = (
+    "The warm-up note says the service is ready. The service reports 42 checks per day. "
+    "It was started by the operations team."
+)
 
 
 def as_document(document: Document, name: str = "pasted text") -> IngestedDocument:
@@ -91,7 +99,14 @@ class CheckEngine:
         verifier_factory: Callable[[str], Verifier] | None = None,
         retrieval_variant: str | None = None,
         verifier_options: VerifierOptions | None = None,
+        max_documents: int = DEFAULT_MAX_DOCUMENTS,
+        max_chars: int = DEFAULT_MAX_CHARS,
+        log: Callable[[str], None] | None = None,
     ):
+        if max_documents < 1 or max_chars < 1:
+            raise ConfigError("max_documents and max_chars must be at least 1")
+        self.max_documents, self.max_chars = max_documents, max_chars
+        self.log = log or (lambda message: None)
         self.llm_config = llm_config or load_llm_config()
         self._provider = provider
         self.embedder = embedder
@@ -100,7 +115,8 @@ class CheckEngine:
         self._factory = verifier_factory or (lambda name: make_verifier(name, options))
         self._verifiers: dict[str, Verifier] = {}
         self._retrievers: dict[str, object] = {}
-        self._documents: dict[str, IngestedDocument] = {}
+        # Least recently used first. A document and its index are dropped together.
+        self._documents: OrderedDict[str, IngestedDocument] = OrderedDict()
 
     @property
     def provider(self) -> LLMProvider:
@@ -111,24 +127,84 @@ class CheckEngine:
         return self._provider
 
     def verifier(self, name: str) -> Verifier:
+        """The verifier `name`, built on first use and then kept for every later check."""
         if name not in self._verifiers:
+            self.log(f"loading the {name!r} verifier (first use; it stays loaded)")
+            started = time.perf_counter()
             self._verifiers[name] = self._factory(name)
+            self.log(f"  {name!r} verifier ready in {time.perf_counter() - started:.1f}s")
         return self._verifiers[name]
 
     def add_document(self, document: Document, name: str = "pasted text") -> IngestedDocument:
         doc = as_document(document, name)
         self._documents[doc.doc_id] = doc
+        self._documents.move_to_end(doc.doc_id)  # most recently used
+        self._evict(keep=doc.doc_id)
         return doc
+
+    def _evict(self, keep: str) -> None:
+        """Drop the least recently used documents (and their indexes) over the limits;
+        the document just added or used is never dropped."""
+        while len(self._documents) > 1 and (
+            len(self._documents) > self.max_documents
+            or sum(len(d.text) for d in self._documents.values()) > self.max_chars
+        ):
+            oldest = next(iter(self._documents))
+            if oldest == keep:
+                break
+            self.drop_document(oldest)
+
+    def drop_document(self, doc_id: str) -> None:
+        self._documents.pop(doc_id, None)
+        self._retrievers.pop(doc_id, None)
 
     def get_document(self, doc_id: str) -> IngestedDocument:
         if doc_id not in self._documents:
-            raise ConfigError(f"unknown document id {doc_id!r}; upload it first")
+            raise ConfigError(
+                f"unknown document id {doc_id!r}; upload it again (the server keeps only the "
+                f"{self.max_documents} most recently used documents)"
+            )
+        self._documents.move_to_end(doc_id)
         return self._documents[doc_id]
+
+    def load_embedder(self):
+        """The retrieval variant's embedder, loaded once and kept (None if it has none)."""
+        if self.embedder is None:
+            from groundcheck.retrieval.embedder import make_embedder
+            from groundcheck.retrieval.variants import load_retrieval_config
+
+            _, spec = load_retrieval_config().get(self.retrieval_variant)
+            if spec.embedder is not None:
+                self.log(f"loading the {spec.embedder!r} embedder (first use; it stays loaded)")
+                self.embedder = make_embedder(spec.embedder)
+        return self.embedder
 
     def retriever(self, doc: IngestedDocument):
         if doc.doc_id not in self._retrievers:
-            self._retrievers[doc.doc_id] = open_document(doc, self.embedder, self.retrieval_variant)
+            self._retrievers[doc.doc_id] = open_document(
+                doc, self.load_embedder(), self.retrieval_variant
+            )
         return self._retrievers[doc.doc_id]
+
+    def warmup(self, verifier: str = DEFAULT_VERIFIER) -> float:
+        """Load the verifier, the embedder and the LLM with one tiny check, so the first real
+        request is not slow. The warm-up document is dropped again. Returns milliseconds."""
+        started = time.perf_counter()
+        self.log("warming up with one tiny check ...")
+        doc = ingest_text(WARMUP_TEXT, "warm-up")
+        try:
+            self.check(
+                doc,
+                "What does the warm-up note say?",
+                "The warm-up note says the service is ready. The service reports 42 checks a day.",
+                verifier,
+                3,
+            )
+        finally:
+            self.drop_document(doc.doc_id)
+        elapsed = (time.perf_counter() - started) * 1000
+        self.log(f"warm-up done in {elapsed / 1000:.1f}s")
+        return elapsed
 
     def split(self, question: str, answer: str) -> list[str]:
         c = self.llm_config
@@ -227,12 +303,18 @@ class CheckEngine:
         doc = self.add_document(document)
         abstention = is_abstention(answer)
         t = Timing()
+        index_started = time.perf_counter()
+        self.retriever(doc)  # built once per document; ~0 when it is already cached
+        t.index_ms = (time.perf_counter() - index_started) * 1000
         claims: list[str] = []
         if not abstention:
             split_started = time.perf_counter()
             claims = self.split(question, answer)
             t.split_ms = (time.perf_counter() - split_started) * 1000
         checked, t.retrieve_ms, t.verify_ms = self.verify_claims(doc, claims, verifier, top_k)
+        for claim in checked:
+            for stage, ms in claim.stage_latency_ms.items():
+                t.stage_ms[stage] = round(t.stage_ms.get(stage, 0.0) + ms, 3)
         summary = {v: sum(c.verdict == v for c in checked) for v in VERDICTS}
         impl = self.verifier(verifier)
         config = getattr(impl, "config", None)

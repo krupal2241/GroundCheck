@@ -22,9 +22,14 @@ def build_engine(
     verifier_options: VerifierOptions | None = None,
     retrieval_variant: str | None = None,
     dry_run: bool = False,
+    max_documents: int | None = None,
+    log=None,
 ) -> CheckEngine:
     config = load_llm_config(llm_config_path)
     options = verifier_options or VerifierOptions()
+    extra: dict = {"log": log}
+    if max_documents is not None:
+        extra["max_documents"] = max_documents
     if dry_run:
         options.provider = "fake"
         llm = make_provider(config, "fake", use_cache=False, responder=fake_responder)
@@ -36,6 +41,7 @@ def build_engine(
                 "fake" if name == "cascade" else name, options
             ),
             retrieval_variant=retrieval_variant,
+            **extra,
         )
     llm = make_provider(config, provider, model, allow_paid=allow_paid)
     return CheckEngine(
@@ -43,4 +49,5 @@ def build_engine(
         llm_config=config,
         verifier_options=options,
         retrieval_variant=retrieval_variant,
+        **extra,
     )
