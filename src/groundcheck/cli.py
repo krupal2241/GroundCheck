@@ -12,6 +12,7 @@ import dataclasses
 import logging
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 
 from groundcheck import __version__
@@ -596,6 +597,66 @@ def cmd_eval_verifiers(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_fetch_public(args: argparse.Namespace) -> int:
+    from groundcheck.publicdata.datasets import fetch_public, get_spec
+
+    spec = get_spec(args.dataset)
+    print(f"Downloading {spec.repo} ({spec.license}) ...")
+    examples, path = fetch_public(args.dataset, args.limit, args.seed, args.public_dir)
+    counts = Counter(e.label for e in examples)
+    print(
+        f"Wrote {len(examples)} example(s) to {path}: "
+        + ", ".join(f"{k} {v}" for k, v in counts.items())
+    )
+    print("Cached for local evaluation only; data/public/ is gitignored. Do not redistribute.")
+    return 0
+
+
+def cmd_eval_public(args: argparse.Namespace) -> int:
+    from groundcheck.publicdata.datasets import get_spec
+    from groundcheck.publicdata.evaluate import ChunkSelector, evaluate_public
+    from groundcheck.publicdata.schema import load_examples
+
+    _check_cooldown(args)
+    spec = get_spec(args.dataset)
+    try:
+        examples = load_examples(args.dataset, args.public_dir)
+    except FileNotFoundError as exc:
+        raise ConfigError(str(exc)) from exc
+    if args.limit is not None:
+        examples = examples[: args.limit]
+    verifier = make_verifier(args.verifier, verifier_options(args))
+    selector = ChunkSelector(args.top_k, args.retrieval_variant, device=args.device)
+    spec_info = {
+        "dataset": spec.name,
+        "label_scheme": spec.label_scheme,
+        "license": spec.license,
+    }
+    print(
+        f"{len(examples)} example(s) of {spec.name}; verifier {args.verifier}; top-k {args.top_k}"
+    )
+    result = evaluate_public(
+        spec_info,
+        examples,
+        verifier,
+        selector,
+        args.results_dir,
+        top_k=args.top_k,
+        variant=args.retrieval_variant,
+        limit=args.limit,
+        cooldown_seconds=args.cooldown_seconds,
+        restart=args.restart,
+    )
+    b = result.binary
+    print(
+        f"binary accuracy {b.accuracy:.3f}, balanced accuracy {b.balanced_accuracy:.3f}, "
+        f"macro-F1 {b.macro_f1:.3f}; latency p50 {result.latency.p50_ms} ms, "
+        f"p95 {result.latency.p95_ms} ms"
+    )
+    print(f"Wrote {args.results_dir}/public_eval_{spec.name}_{args.verifier}.json")
+    return 0
+
+
 def cmd_calibrate_cascade(args: argparse.Namespace) -> int:
     from groundcheck.verify.calibrate import calibrate, collect_outputs
     from groundcheck.verify.cascade import (
@@ -930,9 +991,12 @@ def add_verifier_options(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--finetuned-path",
+        "--model-path",
+        dest="finetuned_path",
         type=Path,
         default=None,
-        help="finetuned: the model directory written by scripts/train_verifier.py",
+        help="finetuned: the model directory written by scripts/train_verifier.py "
+        "(or unpacked from the Colab notebook's zip)",
     )
     parser.add_argument(
         "--verify-config",
@@ -1254,6 +1318,43 @@ def build_parser() -> argparse.ArgumentParser:
     add_verifier_options(eval_verifiers)
     add_cooldown_option(eval_verifiers, "between verifiers and after every 25 claims")
     eval_verifiers.set_defaults(func=cmd_eval_verifiers)
+
+    from groundcheck.publicdata.datasets import DATASET_NAMES
+    from groundcheck.publicdata.schema import DEFAULT_LIMIT, DEFAULT_PUBLIC_DIR
+
+    fetch_public = subparsers.add_parser(
+        "fetch-public",
+        help="download a public hallucination dataset (explicit; needs the [public] extra)",
+    )
+    fetch_public.add_argument("--dataset", required=True, choices=DATASET_NAMES)
+    fetch_public.add_argument("--limit", type=int, default=DEFAULT_LIMIT, help="default 300")
+    fetch_public.add_argument("--seed", type=int, default=0, help="sampling seed (default 0)")
+    fetch_public.add_argument("--public-dir", type=Path, default=DEFAULT_PUBLIC_DIR)
+    fetch_public.set_defaults(func=cmd_fetch_public)
+
+    eval_public = subparsers.add_parser(
+        "eval-public",
+        help="run a verifier over a fetched public dataset; write results/public_eval_*.json",
+    )
+    eval_public.add_argument("--dataset", required=True, choices=DATASET_NAMES)
+    eval_public.add_argument("--verifier", required=True, choices=VERIFIER_NAMES)
+    eval_public.add_argument("--limit", type=int, default=None, help="first N cached examples")
+    eval_public.add_argument(
+        "--top-k", type=int, default=8, help="chunks per claim for long documents (default 8)"
+    )
+    eval_public.add_argument(
+        "--retrieval-variant",
+        default=None,
+        help="retrieval variant for long documents (default: config default; bm25 needs no model)",
+    )
+    eval_public.add_argument("--public-dir", type=Path, default=DEFAULT_PUBLIC_DIR)
+    eval_public.add_argument("--results-dir", type=Path, default=DEFAULT_RESULTS_DIR)
+    eval_public.add_argument(
+        "--restart", action="store_true", help="discard a partial run instead of resuming it"
+    )
+    add_verifier_options(eval_public)
+    add_cooldown_option(eval_public, "after every 25 examples")
+    eval_public.set_defaults(func=cmd_eval_public)
 
     calibrate = subparsers.add_parser(
         "calibrate-cascade",

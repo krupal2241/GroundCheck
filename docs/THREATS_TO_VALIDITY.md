@@ -101,3 +101,33 @@ numbers are synthetic. Only gold-set numbers are compared with the other verifie
   suggesting verifier; `label-stats` reports how many labels were assisted and
   `eval-verifiers` reports each verifier's score on labels made with and without a
   suggestion on screen. Compare verifiers on the "not shown" row.
+
+## Public datasets (RAGTruth, HaluEval, LLM-AggreFact)
+
+Added with `groundcheck eval-public`; details in docs/PUBLIC_DATASETS.md.
+
+- **Label mapping is an assumption.** RAGTruth's "Evident Conflict" is mapped to
+  `contradicted` and "Baseless Info" to `unsupported`, at response level (a response with
+  both types is `contradicted`). The annotators did not follow this project's labeling
+  guide, so a RAGTruth "conflict" may not be what we would have labeled contradicted.
+  Three-label numbers are reported only for RAGTruth; the binary view is the fair one.
+- **Binary datasets have no contradicted gold.** HaluEval and LLM-AggreFact only say
+  consistent or not; "not consistent" is mapped to `unsupported`. A verifier that says
+  `contradicted` there is counted as "not supported", which is correct in the binary
+  view and uninformative about contradiction.
+- **Response level, not claim level.** One bad span makes a whole RAGTruth response or
+  HaluEval summary "hallucinated". Our verifiers are claim-level; long multi-sentence
+  inputs are harder for them and for the retrieval step, and truncation counts matter.
+- **HaluEval's hallucinations are ChatGPT-written** for the benchmark, not natural, and
+  usually easier to detect.
+- **Retrieval is part of the measurement.** Documents longer than top-k chunks go
+  through retrieval; a miss counts against the verifier. The top-k is stored in each
+  result file.
+- **Class balance and sample size.** A random sample of a few hundred examples is
+  imbalanced (RAGTruth about a third hallucinated) and has wide error bars; read balanced
+  accuracy and macro-F1 next to accuracy.
+- **Different documents.** News, QA passages and data-to-text are not 10-K tables; a
+  good public score does not transfer to financial tables, and the reverse.
+- **Possible training overlap.** MiniCheck and HHEM were trained on data related to
+  some of these sources; LLM-AggreFact is built from benchmarks MiniCheck evaluates on.
+  Scores can be optimistic for those models. We never train on any of this data.

@@ -45,6 +45,7 @@ EXTRAS: dict[str, tuple[str, tuple[str, ...]]] = {
     "report": ("charts in `groundcheck report`", ("matplotlib",)),
     "demo": ("the local Gradio demo", ("gradio",)),
     "app": ("your own documents: PDF loading and the local API", ("fastapi", "uvicorn", "pypdf")),
+    "public": ("downloading public hallucination datasets", ("datasets", "huggingface_hub")),
     "train": ("fine-tuning the verifier (best on Colab)", ("accelerate", "torch", "transformers")),
 }
 
