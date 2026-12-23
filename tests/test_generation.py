@@ -379,3 +379,68 @@ def test_colab_notebook_uses_the_hf_provider_and_the_same_script():
     assert "scripts/generate_candidates.py --provider hf-local" in source
     assert "Qwen/Qwen2.5-3B-Instruct" in source
     assert all(cell.get("outputs", []) == [] for cell in notebook["cells"])  # committed clean
+
+
+# --- `--mode all`, `--plan` and the summary -------------------------------------------------
+
+
+def test_mode_all_runs_three_modes_and_summarizes_only_new_claims(tiny_corpus, capsys):
+    args = tiny_corpus["generate_args"]("--dry-run", "--mode", "all", "--new-questions-only")
+    # The one-company test corpus has nothing mismatched for the yes_no question in
+    # wrong-context mode: that question fails, the rest of the run is unaffected.
+    assert runner.main(args) == 1
+    out = capsys.readouterr().out
+    for mode in ("rag", "no-context", "wrong-context"):
+        assert f"=== mode {mode} ===" in out
+    assert "EXCO-G02 (yes_no): FAILED" in out and "run the same command again" in out
+    assert "Summary: new records only" in out and "New claims:" in out
+    assert "EXCO     rag            numeric_lookup" in out
+    records = read_candidates(candidates_path("EXCO", tiny_corpus["out"]))
+    # --new-questions-only: the retrieval question (EXCO-01) is left out
+    assert sorted((r.question_id, r.mode) for r in records) == sorted(
+        [(q, m) for q in ("EXCO-G01", "EXCO-G02") for m in ("rag", "no-context")]
+        + [("EXCO-G01", "wrong-context")]
+    )
+    assert "New candidates: 5" in out
+    first_run = (tiny_corpus["out"] / "EXCO.jsonl").read_text()
+    # A second run adds nothing, rewrites nothing and retries only the failed question.
+    assert runner.main(args) == 1
+    again = capsys.readouterr().out
+    assert "No new candidates were added" in again and "2 already generated" in again
+    assert (tiny_corpus["out"] / "EXCO.jsonl").read_text() == first_run
+
+
+def test_mode_all_includes_the_retrieval_questions_by_default(tiny_corpus, capsys):
+    runner.main(tiny_corpus["generate_args"]("--dry-run", "--mode", "all"))
+    ids = {r.question_id for r in read_candidates(candidates_path("EXCO", tiny_corpus["out"]))}
+    assert ids == {"EXCO-01", "EXCO-G01", "EXCO-G02"}
+
+
+def test_plan_calls_no_model_and_writes_nothing(tiny_corpus, capsys, monkeypatch):
+    def boom(*args, **kwargs):
+        raise AssertionError("--plan must not build a provider or a retriever")
+
+    monkeypatch.setattr(runner, "make_provider", boom)
+    monkeypatch.setattr(runner, "open_retriever", boom)
+    args = tiny_corpus["generate_args"]("--mode", "all", "--plan", "--new-questions-only")
+    assert runner.main(args) == 0
+    out = capsys.readouterr().out
+    assert "2 question(s) x 3 mode(s) with ollama:llama3.2:3b" in out
+    assert "Still to generate" in out and "total: 6" in out
+    assert not tiny_corpus["out"].exists()
+
+
+def test_all_mode_defaults_are_gentle_and_dry_runs_do_not_sleep():
+    parser = runner.build_parser()
+    real = parser.parse_args(["--mode", "all"])
+    runner._apply_defaults(real)
+    assert (real.batch_size, real.cooldown_seconds) == (5, 60.0)
+    dry = parser.parse_args(["--mode", "all", "--dry-run"])
+    runner._apply_defaults(dry)
+    assert (dry.batch_size, dry.cooldown_seconds) == (5, 0.0)
+    plain = parser.parse_args([])
+    runner._apply_defaults(plain)
+    assert (plain.batch_size, plain.cooldown_seconds) == (10, 0.0)
+    explicit = parser.parse_args(["--mode", "all", "--batch-size", "2", "--cooldown-seconds", "0"])
+    runner._apply_defaults(explicit)
+    assert (explicit.batch_size, explicit.cooldown_seconds) == (2, 0.0)
