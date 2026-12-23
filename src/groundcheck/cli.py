@@ -86,6 +86,7 @@ from groundcheck.training.data import (
     load_training_config,
 )
 from groundcheck.verify.base import VerifierError
+from groundcheck.verify.calibrate import MIN_GOLD
 from groundcheck.verify.costs import DEFAULT_PRICES_PATH, load_prices
 from groundcheck.verify.errors import error_report
 from groundcheck.verify.evaluate import DEFAULT_RESULTS_DIR, evaluate_verifiers, load_gold
@@ -555,6 +556,7 @@ def verifier_options(args: argparse.Namespace) -> VerifierOptions:
         device=args.device,
         threshold=args.threshold,
         finetuned_path=args.finetuned_path,
+        verify_config=getattr(args, "verify_config", None),
     )
 
 
@@ -591,6 +593,56 @@ def cmd_eval_verifiers(args: argparse.Namespace) -> int:
     )
     print(f"Wrote {args.results_dir / 'verifier_eval.json'} and verifier_eval.md")
     print(f"Per-claim predictions: {args.results_dir / 'predictions'}/")
+    return 0
+
+
+def cmd_calibrate_cascade(args: argparse.Namespace) -> int:
+    from groundcheck.verify.calibrate import calibrate, collect_outputs
+    from groundcheck.verify.cascade import (
+        DEFAULT_VERIFY_CONFIG_PATH,
+        CascadeVerifier,
+        config_yaml,
+    )
+
+    gold = load_gold(args.gold)
+    if args.company:
+        gold = [g for g in gold if g.ticker in args.company]
+    if not gold:
+        raise ConfigError("no gold labels to calibrate on")
+    if len(gold) < MIN_GOLD and not args.force:
+        raise ConfigError(
+            f"only {len(gold)} gold label(s); calibrating on fewer than {MIN_GOLD} would fit "
+            "noise. Label more, or pass --force to run anyway."
+        )
+    cascade = make_verifier("cascade", verifier_options(args))
+    assert isinstance(cascade, CascadeVerifier)
+    print(f"Calibrating {cascade.model} on {len(gold)} gold claim(s) (each stage runs once)...")
+    outputs = collect_outputs(cascade, gold, skip_judge=args.skip_judge)
+    result = calibrate(
+        cascade, gold, outputs, args.min_coverage, force=args.force, skip_judge=args.skip_judge
+    )
+    best = result.best
+    selective = "n/a" if best.selective_accuracy is None else f"{best.selective_accuracy:.1%}"
+    print(
+        f"Searched {result.tried} threshold combinations. Best: coverage {best.coverage:.1%}, "
+        f"selective accuracy {selective} on {best.answered} claim(s) with a verdict."
+    )
+    for warning in result.warnings:
+        print(f"WARNING: {warning}")
+    header = (
+        f"# Proposed by `groundcheck calibrate-cascade` on {result.n} gold label(s), minimum "
+        f"coverage {args.min_coverage:.0%}.\n# Measured on the same labels it was fitted on: "
+        "an optimistic estimate."
+    )
+    block = config_yaml(result.config, header)
+    print("\nProposed config/verify.yaml:\n")
+    print(block)
+    if args.write:
+        target = args.verify_config or DEFAULT_VERIFY_CONFIG_PATH
+        target.write_text(block, encoding="utf-8")
+        print(f"Wrote {target}")
+    else:
+        print("(not written; pass --write to save it)")
     return 0
 
 
@@ -833,6 +885,12 @@ def add_verifier_options(parser: argparse.ArgumentParser) -> None:
         type=Path,
         default=None,
         help="finetuned: the model directory written by scripts/train_verifier.py",
+    )
+    parser.add_argument(
+        "--verify-config",
+        type=Path,
+        default=None,
+        help="cascade: stages and thresholds (default config/verify.yaml)",
     )
 
 
@@ -1127,6 +1185,28 @@ def build_parser() -> argparse.ArgumentParser:
     add_verifier_options(eval_verifiers)
     add_cooldown_option(eval_verifiers, "between verifiers and after every 25 claims")
     eval_verifiers.set_defaults(func=cmd_eval_verifiers)
+
+    calibrate = subparsers.add_parser(
+        "calibrate-cascade",
+        help="search the cascade's thresholds on gold labels (prints a config block)",
+    )
+    calibrate.add_argument("--gold", type=Path, default=DEFAULT_EXPORT_PATH)
+    calibrate.add_argument("--company", nargs="+", metavar="TICKER", help="limit to tickers")
+    calibrate.add_argument(
+        "--min-coverage",
+        type=float,
+        default=0.8,
+        help="the share of claims that must get a verdict (default 0.8)",
+    )
+    calibrate.add_argument(
+        "--skip-judge", action="store_true", help="do not run the LLM judge (keep its threshold)"
+    )
+    calibrate.add_argument(
+        "--force", action="store_true", help=f"run with fewer than {MIN_GOLD} gold labels"
+    )
+    calibrate.add_argument("--write", action="store_true", help="save the block to the config")
+    add_verifier_options(calibrate)
+    calibrate.set_defaults(func=cmd_calibrate_cascade)
 
     errors = subparsers.add_parser(
         "error-report",

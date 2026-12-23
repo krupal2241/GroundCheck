@@ -57,7 +57,7 @@ from groundcheck import __version__
 from groundcheck.config import REPO_ROOT, ConfigError
 from groundcheck.labeling.schema import LABELS, EdgeCase, EvidenceSpan, Label
 from groundcheck.labeling.store import write_jsonl_atomic
-from groundcheck.verify.base import EvidenceChunk, Verifier
+from groundcheck.verify.base import VERDICT_LABELS, EvidenceChunk, VerdictLabel, Verifier
 from groundcheck.verify.costs import CostEstimate, Prices, approx_tokens, estimate_costs
 
 DEFAULT_RESULTS_DIR = REPO_ROOT / "results"
@@ -157,7 +157,7 @@ class Prediction(BaseModel):
     mode: str = "rag"
     claim: str
     gold: Label
-    predicted: Label
+    predicted: VerdictLabel
     score: float
     evidence: EvidenceSpan | None
     latency_ms: float
@@ -304,6 +304,13 @@ class VerifierReport(BaseModel):
     accuracy_parse_errors_wrong: float | None = None
     binary_accuracy_parse_errors_wrong: float | None = None
     truncation: TruncationStats | None = None  # None: the verifier does not report it
+    # `uncertain` predictions (the cascade). Plain `accuracy` counts them as not correct;
+    # `coverage` is the share of claims that got a verdict and `selective_accuracy` the
+    # accuracy on those. None: the verifier never says uncertain.
+    uncertain: int = 0
+    coverage: float | None = None
+    selective_accuracy: float | None = None
+    selective_binary_accuracy: float | None = None
     claims_sha256: str = ""  # of the claim IDs evaluated (differs under --company/--limit)
     gold_total: int | None = None  # claims in the gold file
     local: bool
@@ -362,7 +369,7 @@ def group_metrics(predictions: list[Prediction], key: Callable[[Prediction], str
 
 
 def binary_correct(p: "Prediction") -> bool:
-    return (p.gold == "supported") == (p.predicted == "supported")
+    return p.predicted != "uncertain" and (p.gold == "supported") == (p.predicted == "supported")
 
 
 def truncation_stats(predictions: list[Prediction]) -> TruncationStats | None:
@@ -381,7 +388,8 @@ def binary_metrics(gold: list[str], pred: list[str]) -> BinaryMetrics:
     p = [x == "supported" for x in pred]
     tp = sum(a and b for a, b in zip(g, p, strict=True))
     precision, recall = _ratio(tp, sum(p)), _ratio(tp, sum(g))
-    accuracy = sum(a == b for a, b in zip(g, p, strict=True)) / len(g)
+    # An `uncertain` prediction is never correct, even when the gold label is "not supported".
+    accuracy = sum(a == b and y != "uncertain" for a, b, y in zip(g, p, pred, strict=True)) / len(g)
     return BinaryMetrics(
         accuracy=accuracy, precision=precision, recall=recall, f1=_f1(precision, recall)
     )
@@ -434,7 +442,10 @@ def build_report(
     preds = [p.predicted for p in predictions]
     per_class = {label: class_metrics(golds, preds, label) for label in LABELS}
     pairs = Counter(zip(golds, preds, strict=True))
-    confusion = {g: {p: pairs.get((g, p), 0) for p in LABELS} for g in LABELS}
+    n_uncertain = sum(p == "uncertain" for p in preds)
+    columns = VERDICT_LABELS if n_uncertain else LABELS
+    confusion = {g: {p: pairs.get((g, p), 0) for p in columns} for g in LABELS}
+    answered = [p for p in predictions if p.predicted != "uncertain"]
     local = bool(getattr(verifier, "local", True))
     n = len(predictions)
     strict = sum(p.gold == p.predicted and not p.parse_error for p in predictions)
@@ -462,6 +473,16 @@ def build_report(
         accuracy_parse_errors_wrong=strict / n,
         binary_accuracy_parse_errors_wrong=strict_binary / n,
         truncation=truncation_stats(predictions),
+        uncertain=n_uncertain,
+        coverage=len(answered) / len(predictions) if n_uncertain else None,
+        selective_accuracy=(
+            _ratio(sum(p.gold == p.predicted for p in answered), len(answered))
+            if n_uncertain
+            else None
+        ),
+        selective_binary_accuracy=(
+            _ratio(sum(binary_correct(p) for p in answered), len(answered)) if n_uncertain else None
+        ),
         claims_sha256=claims_sha256([p.claim_id for p in predictions]),
         gold_total=gold_total,
         local=local,
@@ -698,6 +719,14 @@ def _verifier_section(r: VerifierReport) -> list[str]:
             f" {r.parse_errors} claim(s) had no parseable JSON (counted unsupported; "
             f"accuracy with them counted as wrong: {_pct(r.accuracy_parse_errors_wrong)})."
         )
+    if r.coverage is not None:
+        lines += [
+            "",
+            f"Uncertain: {r.uncertain} of {r.n} claim(s) got no verdict. Plain accuracy counts "
+            f"them as wrong; coverage (claims with a verdict) is {_pct(r.coverage)} and "
+            f"selective accuracy (accuracy on those) is {_pct(r.selective_accuracy)} "
+            f"(binary: {_pct(r.selective_binary_accuracy)}).",
+        ]
     if r.truncation is not None:
         t = r.truncation
         lines += [
@@ -732,10 +761,11 @@ def _verifier_section(r: VerifierReport) -> list[str]:
             f"{m.support} | {m.predicted} |"
         )
     lines += ["", "Confusion matrix (rows: gold, columns: predicted):", ""]
-    lines.append("| gold \\ predicted | " + " | ".join(LABELS) + " |")
-    lines.append("|---" * (len(LABELS) + 1) + "|")
+    columns = VERDICT_LABELS if r.uncertain else LABELS
+    lines.append("| gold \\ predicted | " + " | ".join(columns) + " |")
+    lines.append("|---" * (len(columns) + 1) + "|")
     for g in LABELS:
-        lines.append(f"| {g} | " + " | ".join(str(r.confusion[g][p]) for p in LABELS) + " |")
+        lines.append(f"| {g} | " + " | ".join(str(r.confusion[g][p]) for p in columns) + " |")
     breakdowns = (
         ("edge-case tag", r.by_edge_case),
         ("company", r.by_company),
