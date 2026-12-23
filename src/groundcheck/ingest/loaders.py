@@ -28,12 +28,31 @@ def clean_space(text: str) -> str:
     return re.sub(r"[ \t\r\f\v]+", " ", text).strip()
 
 
+def is_table_block(block: str) -> bool:
+    """A `[TABLE]` block (HTML tables) or a Markdown pipe table: its rows must stay on
+    their own lines, or the row labels and values run together and table checks fail."""
+    lines = [x.strip() for x in block.split("\n") if x.strip()]
+    return "[TABLE]" in block or (len(lines) >= 2 and all(x.startswith("|") for x in lines))
+
+
+MD_RULE_RE = re.compile(r"^\|?[\s:|-]+\|?$")
+
+
 def paragraphs_of(text: str, label: str = "paragraph", start: int = 1) -> list[Paragraph]:
-    """Split on blank lines; lines inside a paragraph are joined with a space."""
+    """Split on blank lines; lines inside a paragraph are joined with a space, except in
+    tables, whose rows keep their line breaks."""
     out: list[Paragraph] = []
     number = start
     for block in re.split(r"\n\s*\n", text):
-        joined = clean_space(" ".join(line.strip() for line in block.split("\n") if line.strip()))
+        lines = [line.strip() for line in block.split("\n") if line.strip()]
+        if is_table_block(block):
+            rows = [clean_space(x) for x in lines if not MD_RULE_RE.match(x)]
+            if "[TABLE]" not in block:  # a Markdown pipe table: same shape the HTML path makes
+                cells = [" | ".join(c.strip() for c in r.strip("|").split("|")) for r in rows]
+                rows = ["[TABLE]", *cells, "[/TABLE]"]
+            joined = "\n".join(r for r in rows if r)
+        else:
+            joined = clean_space(" ".join(lines))
         if joined:
             out.append((f"{label} {number}", joined))
             number += 1
@@ -41,8 +60,9 @@ def paragraphs_of(text: str, label: str = "paragraph", start: int = 1) -> list[P
 
 
 def decode(data: bytes) -> str:
+    """Text from bytes; never raises (a damaged or odd file gives replacement characters)."""
     if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
-        return data.decode("utf-16")
+        return data.decode("utf-16", errors="replace")
     try:
         return data.decode("utf-8-sig")
     except UnicodeError:
@@ -64,7 +84,10 @@ def load_md(data: bytes) -> list[Paragraph]:
 def load_html(data: bytes) -> list[Paragraph]:
     from groundcheck.parsing.html_text import html_to_text
 
-    return paragraphs_of(html_to_text(data))
+    try:
+        return paragraphs_of(html_to_text(data))
+    except RecursionError as exc:  # absurdly deep nesting
+        raise IngestError("the HTML is nested too deeply to read") from exc
 
 
 def load_pdf(data: bytes) -> list[Paragraph]:
@@ -80,8 +103,12 @@ def load_pdf(data: bytes) -> list[Paragraph]:
         if reader.is_encrypted:
             raise IngestError("the PDF is encrypted; remove the password first")
         pages = [page.extract_text() or "" for page in reader.pages]
+    except IngestError:
+        raise
     except PdfReadError as exc:
         raise IngestError(f"could not read the PDF: {exc}") from exc
+    except Exception as exc:  # noqa: BLE001  pypdf raises many types on malformed files
+        raise IngestError(f"could not read the PDF ({type(exc).__name__}): {exc}") from exc
     out: list[Paragraph] = []
     for number, page in enumerate(pages, start=1):
         page = HYPHEN_BREAK_RE.sub("", page.replace("\r\n", "\n"))

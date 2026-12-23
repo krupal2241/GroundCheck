@@ -42,7 +42,7 @@ the idea.
 
 ## Current status (update this when work lands)
 
-- Built and tested (738 tests, CI): EDGAR download; parsing of Items 1, 1A, 7, 8 including
+- Built and tested (782 Python tests and 24 JavaScript tests, CI): EDGAR download; parsing of Items 1, 1A, 7, 8 including
   cross-reference recovery for JPM and XOM; chunking; per-company FAISS indexes; retrieval
   variants (default hybrid dense plus BM25 with RRF); local LLM layer; generation in three
   modes (rag, no-context, wrong-context); claim splitter with validator; labeling CLI;
@@ -67,6 +67,13 @@ the idea.
   `notebooks/finetune_verifier.ipynb`, `eval-verifiers --model-path` and
   docs/colab_finetune_steps.md; `generate_candidates.py --mode all`, `--plan` and
   `--new-questions-only` (90 candidates are still to generate for the 30 new questions).
+- Built on branch `hardening-and-extension`, tested on fakes and fixtures only, **not yet
+  run on real models or in real Chrome**: the audit of the two previous branches (14
+  confirmed findings fixed, see docs/AUDIT_2026-12.md); `groundcheck serve` with a bounded
+  document cache, one embedder and verifier kept loaded, `--warmup`, per-stage timing and
+  `bench-check`; the Chrome side-panel extension (`extension/`, docs/EXTENSION.md) with the
+  API's Host/Origin screening; `examples/` (three fictional documents), docs/DEMO_SCRIPT.md,
+  the interview notes and docs/RESUME_BULLETS.md (placeholders only).
 - Candidate generation has been run: about 243 unlabeled claims over six companies. It
   is short on yes_no and unanswerable claims (those question types yield few claims) and on
   wrong-context claims. The 30 new questions are meant to fix the yes_no/unanswerable gap;
@@ -90,7 +97,8 @@ the idea.
   available." is rejected, a phrase that continues ("... for 2019") is kept; read
   `refilter-candidates --dry-run` before trusting it; (3) the answer-sentence
   highlighting maps paraphrased claims to sentences by word overlap and can be wrong;
-  (4) public-dataset labels are response level and the RAGTruth three-label mapping is an
+  (4) the local API has no authentication (loopback only, Host/Origin screened); other
+  software on the same computer can call it; (4b) public-dataset labels are response level and the RAGTruth three-label mapping is an
   assumption (docs/THREATS_TO_VALIDITY.md); (5) the HHEM truncation limit (512 tokens) is a
   conservative guess; (6) items listed under "Needs verification on a Mac" in
   docs/DESIGN.md.
@@ -158,9 +166,12 @@ for the cheap path on the Mac; clear reporting of p50/p95 latency per verifier.
       Colab with the JPM + BRK-B split; (d) one-off upper-bound run of a larger open model
       on Colab free GPU, reported as an upper bound, never used to write or fix labels;
       (e) `groundcheck report` regenerates README and RESULTS.md.
-- [ ] **Phase 7 (stretch): Browser side panel.** Chrome extension for ONE chatbot site that
-      reads the latest question and answer from the page and calls the local API.
-      The source document is still supplied to GroundCheck once. Only after Phase 6.
+- [ ] **Phase 7: Browser side panel (built, untested in real Chrome).** Chrome MV3
+      extension, no build step: select the answer text on ANY page (no site scraping; an
+      adapter interface exists for later), the local API at 127.0.0.1, a side panel with
+      verdicts, quotes, searched passages, the uncertain state and a corrected answer.
+      Done when: loaded in real Chrome, a real-model check through it works, and
+      `serve --warmup` memory is known on the 8 GB Mac (docs/DESIGN.md, items 21 to 24).
 - [ ] **Phase 8: Polish.** README with real results table and limitations, a short demo
       video, MODEL_CARD, THREATS_TO_VALIDITY, INTERVIEW_NOTES updated; then resume/LinkedIn
       bullets from measured numbers only. Optional: remove co-author lines from old git
@@ -246,3 +257,27 @@ decides what to fix (retrieval, claim splitting, thresholds, training data, casc
 - 2026-12-23 (eval-expansion): `--mode all` defaults to batch 5 and a 60 s cooldown
   (none in a dry run); `--plan` makes no model call; existing candidate records are
   never regenerated or rewritten.
+- 2026-12-23 (hardening-and-extension): The audit fixed what it could confirm and wrote down
+  what it could not (docs/AUDIT_2026-12.md); no refactoring for taste. `refilter-candidates`
+  now rewrites only the records it changes and keeps every other line byte for byte.
+- 2026-12-23 (hardening-and-extension): The local API screens every request: the Host header
+  must be loopback and a browser Origin must be loopback or a configured extension
+  (`--allow-origin`, the bundled extension is always allowed); uploads are capped at 25 MB.
+  No token was added; the threat model is "a web page", not "another program on the
+  computer".
+- 2026-12-23 (hardening-and-extension): The document cache is a least-recently-used cache
+  (16 documents, 20 million characters by default); an evicted document returns 404 and the
+  extension asks for the file again. The embedder, verifiers and LLM provider are created
+  once per server.
+- 2026-12-23 (hardening-and-extension): The cascade already called stages lazily; the work
+  was recording per-stage timing (`Timing.stage_ms`) and `bench-check`, not new skip rules.
+  `bench-check` starts every document cold in each timed pass and excludes warm-up.
+- 2026-12-23 (hardening-and-extension): The extension has a fixed ID (a public `key` in the
+  manifest, private key not kept), so the server can allow exactly that origin without setup;
+  a test checks the manifest key against `BUNDLED_EXTENSION_ID`. Permissions: activeTab,
+  storage, sidePanel, contextMenus, scripting; host access only `http://127.0.0.1/*`.
+- 2026-12-23 (hardening-and-extension): `examples/` store two verdict lists per answer:
+  `intended` (what the author meant) and `expected` (what the offline stand-ins output, the
+  smoke test). They differ where a lexical rule cannot reason, and are never an accuracy.
+- 2026-12-23 (hardening-and-extension): Ingested HTML and Markdown tables now keep one row
+  per line and become table chunks, like the 10-K path (found while writing the examples).

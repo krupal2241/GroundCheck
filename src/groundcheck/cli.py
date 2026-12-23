@@ -16,6 +16,7 @@ from collections import Counter
 from pathlib import Path
 
 from groundcheck import __version__
+from groundcheck.check.examples import DEFAULT_EXAMPLES_DIR
 from groundcheck.chunking.base import (
     DEFAULT_CHUNKS_DIR,
     chunks_path,
@@ -359,7 +360,7 @@ def cmd_eval_retrieval(args: argparse.Namespace) -> int:
         out = args.out if args.out and not args.compare else None
         out = out or args.results_dir / f"retrieval_{name}.json"
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(report.model_dump_json(indent=2) + "\n")
+        out.write_text(report.model_dump_json(indent=2) + "\n", encoding="utf-8")
         if not args.compare:
             print(format_report(report))
             print(f"Per-question results: {out}")
@@ -469,7 +470,7 @@ def cmd_label_plan(args: argparse.Namespace) -> int:
         print("--dry-run: plan not written.")
         return 0
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(plan.to_json(candidates))
+    args.out.write_text(plan.to_json(candidates), encoding="utf-8")
     print(f"Wrote {args.out}; label it with: groundcheck label --plan {args.out}")
     return 0
 
@@ -712,8 +713,13 @@ def cmd_calibrate_cascade(args: argparse.Namespace) -> int:
     print(block)
     if args.write:
         target = args.verify_config or DEFAULT_VERIFY_CONFIG_PATH
-        target.write_text(block, encoding="utf-8")
-        print(f"Wrote {target}")
+        if target.is_file():  # keep the previous thresholds (and their comments)
+            backup = target.with_name(target.name + ".bak")
+            backup.write_text(target.read_text(encoding="utf-8"), encoding="utf-8")
+        part = target.with_name(target.name + ".part")
+        part.write_text(block, encoding="utf-8")
+        part.replace(target)
+        print(f"Wrote {target} (the previous file is kept as {target.name}.bak)")
     else:
         print("(not written; pass --write to save it)")
     return 0
@@ -730,6 +736,8 @@ def _engine(args: argparse.Namespace):
         verifier_options(args),
         retrieval_variant=getattr(args, "variant", None),
         dry_run=args.dry_run,
+        max_documents=getattr(args, "max_documents", None),
+        log=getattr(args, "log", None),
     )
 
 
@@ -748,11 +756,51 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
-    from groundcheck.check.api import create_app, run_server
+    from groundcheck.check.api import (
+        BUNDLED_EXTENSION_ID,
+        create_app,
+        parse_extension_origins,
+        run_server,
+    )
 
-    app = create_app(_engine(args), default_verifier=args.verifier, top_k=args.top_k)
+    origins = parse_extension_origins([BUNDLED_EXTENSION_ID, *(args.allow_origin or [])])
+    args.log = lambda message: print(f"[groundcheck] {message}", flush=True)
+    engine = _engine(args)
+    if args.warmup:  # load everything now, so the first real request is fast
+        engine.warmup(args.verifier)
+    app = create_app(
+        engine, default_verifier=args.verifier, top_k=args.top_k, allowed_origins=origins
+    )
     print(f"GroundCheck API on http://{args.host}:{args.port}  (POST /documents, POST /check)")
+    if not args.warmup:
+        print("Models load on the first request (use --warmup to load them now).")
     run_server(app, args.host, args.port)
+    return 0
+
+
+def cmd_bench_check(args: argparse.Namespace) -> int:
+    from groundcheck.check.bench import bench_check, format_table, write_report
+    from groundcheck.check.examples import load_examples
+
+    _check_cooldown(args)
+    if args.runs < 1:
+        raise ConfigError("--runs must be at least 1")
+    engine = _engine(args)
+    report = bench_check(
+        engine,
+        load_examples(args.examples),
+        verifier=args.verifier,
+        top_k=args.top_k,
+        runs=args.runs,
+        correct=args.correct,
+        cooldown_seconds=args.cooldown_seconds,
+        dry_run=args.dry_run,
+    )
+    path = write_report(report, args.results_dir)
+    print(format_table(report))
+    print(f"Wrote {path} ({report['checks_timed']} timed checks; warm-up excluded)")
+    if args.dry_run:
+        print("NOTE: --dry-run used offline stand-ins; these are not real-model timings.")
     return 0
 
 
@@ -761,7 +809,7 @@ def cmd_error_report(args: argparse.Namespace) -> int:
     text = error_report(args.results_dir, gold, args.gold, args.verifier)
     out = args.out or args.results_dir / "error_report.md"
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(text)
+    out.write_text(text, encoding="utf-8")
     print(f"Wrote {out}")
     return 0
 
@@ -1416,8 +1464,41 @@ def build_parser() -> argparse.ArgumentParser:
     )
     serve.add_argument("--host", default="127.0.0.1", help="refused unless 127.0.0.1/localhost")
     serve.add_argument("--port", type=int, default=8000)
+    serve.add_argument(
+        "--warmup",
+        action="store_true",
+        help="load the verifier, embedder and LLM now with one tiny check (needs Ollama for "
+        "the real LLM), so the first real request is not slow",
+    )
+    serve.add_argument(
+        "--allow-origin",
+        action="append",
+        metavar="EXTENSION_ID",
+        help="also accept browser requests from this extension (its 32-letter ID or "
+        "chrome-extension://ID); the bundled extension in extension/ is always accepted. "
+        "Pages and every other origin are refused",
+    )
+    serve.add_argument(
+        "--max-documents",
+        type=int,
+        default=None,
+        help="documents (with indexes) kept in memory; the least recently used are dropped "
+        "(default 16)",
+    )
     add_check_options(serve)
     serve.set_defaults(func=cmd_serve)
+
+    bench = subparsers.add_parser(
+        "bench-check",
+        help="time the whole check path stage by stage over examples/ (writes "
+        "results/check_latency.json)",
+    )
+    bench.add_argument("--examples", type=Path, default=DEFAULT_EXAMPLES_DIR)
+    bench.add_argument("--runs", type=int, default=3, help="timed passes over the examples")
+    bench.add_argument("--results-dir", type=Path, default=DEFAULT_RESULTS_DIR)
+    add_check_options(bench)
+    add_cooldown_option(bench, "between passes")
+    bench.set_defaults(func=cmd_bench_check)
 
     errors = subparsers.add_parser(
         "error-report",

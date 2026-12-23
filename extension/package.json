@@ -1,0 +1,7 @@
+{
+  "name": "groundcheck-side-panel",
+  "private": true,
+  "type": "module",
+  "description": "No build step and no dependencies. `node --test extension/test/*.test.js` runs the unit tests.",
+  "scripts": { "test": "node --test test/*.test.js" }
+}

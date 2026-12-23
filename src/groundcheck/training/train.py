@@ -271,12 +271,16 @@ def train(args: argparse.Namespace) -> dict:
         "trained_at": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
     }
     manifest_path = data_dir / "manifest.json"
-    manifest = json.loads(manifest_path.read_text()) if manifest_path.is_file() else {}
-    (out / "training_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    (out / "metrics.json").write_text(
-        json.dumps({"settings": settings, "metrics": metrics}, indent=2) + "\n"
+    manifest = (
+        json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else {}
     )
-    (out / "README.md").write_text(model_card(settings, metrics, manifest))
+    (out / "training_manifest.json").write_text(
+        json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+    )
+    (out / "metrics.json").write_text(
+        json.dumps({"settings": settings, "metrics": metrics}, indent=2) + "\n", encoding="utf-8"
+    )
+    (out / "README.md").write_text(model_card(settings, metrics, manifest), encoding="utf-8")
     return metrics
 
 

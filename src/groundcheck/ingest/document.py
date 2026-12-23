@@ -13,6 +13,7 @@ label it starts in, e.g. "page 3" or "paragraph 12", with its character offset.
 
 import bisect
 import hashlib
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -25,6 +26,14 @@ from groundcheck.retrieval.evaluate import normalize_for_match
 
 MAX_FILE_BYTES = 25 * 1024 * 1024  # a 25 MB file
 MAX_CHARS = 4_000_000  # about 600k words: indexing it would take minutes on a laptop
+
+
+def safe_name(name: str, limit: int = 120) -> str:
+    """A display name from an upload filename: no directories (either separator style), no
+    control characters, at most `limit` characters. Never used as a path."""
+    base = re.split(r"[\\/]", name or "")[-1]
+    base = "".join(ch for ch in base if ch.isprintable()).strip()
+    return base[-limit:] if len(base) > limit else base
 
 
 @dataclass(frozen=True)
@@ -68,8 +77,9 @@ def build_document(
     text = ""
     segments = []
     for label, paragraph in paragraphs:
+        flat = " ".join(paragraph.split())  # table rows keep their line breaks in chunks only
         start = len(text) + (1 if text else 0)
-        text = f"{text} {paragraph}" if text else paragraph
+        text = f"{text} {flat}" if text else flat
         segments.append(Segment(start, len(text), label))
     if len(text) > MAX_CHARS:
         raise IngestError(
@@ -101,10 +111,15 @@ def ingest_text(text: str, name: str = "pasted text", kind: str = ".txt") -> Ing
     """Ingest text that is already in memory (a pasted document, an API upload)."""
     if not text.strip():
         raise IngestError(f"{name}: the text is empty")
+    if len(text) > MAX_CHARS:
+        raise IngestError(
+            f"{name}: {len(text):,} characters is more than the {MAX_CHARS:,} this tool indexes"
+        )
     return build_document(name, LOADERS[kind](text.encode("utf-8")))
 
 
 def ingest_bytes(data: bytes, name: str) -> IngestedDocument:
+    name = safe_name(name) or "upload"
     suffix = Path(name).suffix.lower()
     if suffix not in LOADERS:
         raise IngestError(

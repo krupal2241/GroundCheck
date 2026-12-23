@@ -135,7 +135,9 @@ def load_training_config(path: Path | None = None) -> TrainingConfig:
     if not target.is_file():
         raise ConfigError(f"training config not found: {target}")
     try:
-        return TrainingConfig.model_validate(yaml.safe_load(target.read_text()) or {})
+        return TrainingConfig.model_validate(
+            yaml.safe_load(target.read_text(encoding="utf-8")) or {}
+        )
     except ValidationError as exc:
         raise ConfigError(f"invalid training config {target}:\n{exc}") from exc
 
@@ -516,7 +518,9 @@ def build_training_data(
     out_dir.mkdir(parents=True, exist_ok=True)
     for split in SPLITS:
         lines = [e.model_dump_json() for e in examples if e.split == split]
-        (out_dir / f"{split}.jsonl").write_text("".join(line + "\n" for line in lines))
+        (out_dir / f"{split}.jsonl").write_text(
+            "".join(line + "\n" for line in lines), encoding="utf-8"
+        )
     counts = {
         split: dict(Counter(e.label for e in examples if e.split == split)) for split in SPLITS
     }
@@ -544,7 +548,7 @@ def build_training_data(
         "stats": dict(sorted(stats.items())),
         "label_ids": LABEL_IDS,
     }
-    (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return manifest
 
 

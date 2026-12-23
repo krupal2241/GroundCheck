@@ -59,7 +59,7 @@ def load_prices(path: Path | None = None) -> Prices:
             raise ConfigError(f"prices file not found: {target}")
         return Prices()
     try:
-        return Prices.model_validate(yaml.safe_load(target.read_text()) or {})
+        return Prices.model_validate(yaml.safe_load(target.read_text(encoding="utf-8")) or {})
     except ValidationError as exc:
         raise ConfigError(f"invalid prices file {target}:\n{exc}") from exc
 

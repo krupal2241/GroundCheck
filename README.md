@@ -257,6 +257,47 @@ Each claim is labeled **supported**, **contradicted**, **unsupported** or **unce
 that were searched, so a retrieval miss is visible. The cascade's thresholds are
 provisional until they are calibrated on labeled data.
 
+## Examples
+
+`examples/` holds three short **fictional** documents (an annual-report excerpt with a
+table, a product returns policy, a news article), each with three question/answer pairs
+whose answers mix supported, contradicted and unsupported claims. See
+[examples/README.md](examples/README.md).
+
+```
+# offline: fake model and checker, no downloads (verdicts come from a crude lexical rule)
+groundcheck check --dry-run --doc examples/brightleaf-returns/document.md \
+    --question "How long do I have to return an item?" \
+    --answer "You can return an item within 45 days. Returns are free for all customers."
+
+# the real thing: your local models (Ollama running; pip install -e ".[app,embed,verifiers]")
+groundcheck check --doc examples/northwind-report/document.html \
+    --question "How did Northwind Cascade do financially in fiscal 2025?" \
+    --answer "Revenue increased 14% to 86.4 million euros in fiscal 2025. Operating income was 12.5 million euros in fiscal 2025." \
+    --correct remove
+
+# time the whole check path stage by stage (latency only; on real models, see docs/DESIGN.md)
+groundcheck bench-check --dry-run --runs 3
+```
+
+The expected verdicts stored with the examples only test that the pipeline runs; they say
+nothing about accuracy.
+
+## Browser side panel
+
+A Chrome extension (`extension/`, no build step) lets you select a chatbot's answer on any
+page and check it against a document you uploaded once, with the verdicts, evidence quotes,
+searched passages and a corrected answer in a side panel. It talks only to the server on
+your own computer.
+
+```
+groundcheck serve --warmup            # keep this running (pip install -e ".[app,embed,verifiers]")
+# Chrome: chrome://extensions -> Developer mode -> Load unpacked -> choose the extension/ folder
+```
+
+Step-by-step use and limits: [docs/EXTENSION.md](docs/EXTENSION.md). It has not been tried
+in real Chrome yet (see docs/DESIGN.md, "Needs verification on a Mac").
+
 ## Evaluating on public datasets
 
 Besides the hand-labeled 10-K gold set, the same verifiers can be run on public
@@ -330,6 +371,9 @@ Ollama build can change outputs even at temperature 0.
 - [docs/MODEL_CARD.md](docs/MODEL_CARD.md): the fine-tuned verifier
 - [docs/THREATS_TO_VALIDITY.md](docs/THREATS_TO_VALIDITY.md): what could make the results misleading
 - [docs/labeling_guide.md](docs/labeling_guide.md): label definitions and worked edge cases
+- [docs/EXTENSION.md](docs/EXTENSION.md): the browser side panel
+- [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md): a 3 minute demo script
+- [docs/AUDIT_2026-12.md](docs/AUDIT_2026-12.md): the audit of the product-layer and eval-expansion work
 - [docs/PUBLIC_DATASETS.md](docs/PUBLIC_DATASETS.md): public hallucination datasets, licenses and label mapping
 - [docs/colab_finetune_steps.md](docs/colab_finetune_steps.md): fine-tune the verifier on free Colab, step by step
 - [docs/INTERVIEW_NOTES.md](docs/INTERVIEW_NOTES.md): design decisions as questions and answers

@@ -106,7 +106,7 @@ def build_company_index(
         "chunks_sha256": file_sha256(source),
         "chunk_ids": [c.chunk_id for c in chunks],
     }
-    (out / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
+    (out / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
     return index.ntotal
 
 
@@ -146,7 +146,7 @@ class CompanyIndex:
         hint = f"`groundcheck index --variant {variant}`" if variant else "`groundcheck index`"
         if not (folder / "meta.json").is_file():
             raise ConfigError(f"no index for {ticker} in {index_dir}; run {hint}")
-        meta = json.loads((folder / "meta.json").read_text())
+        meta = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
         source = chunks_path(ticker, chunks_dir)
         if not source.is_file() or file_sha256(source) != meta["chunks_sha256"]:
             raise ConfigError(

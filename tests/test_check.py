@@ -165,7 +165,7 @@ def test_api_documents_check_and_errors():
 
     from groundcheck.check.api import create_app
 
-    client = TestClient(create_app(engine(), default_verifier="fake"))
+    client = TestClient(create_app(engine(), default_verifier="fake"), base_url="http://127.0.0.1")
     assert client.get("/health").json() == {"status": "ok"}
     up = client.post("/documents", files={"file": ("acme.txt", DOC.encode(), "text/plain")})
     assert up.status_code == 200

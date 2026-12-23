@@ -84,11 +84,15 @@ class Correction(BaseModel):
 class Timing(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    index_ms: float = 0.0  # building the document's index (about 0 when it was cached)
     split_ms: float = 0.0
     retrieve_ms: float = 0.0
     verify_ms: float = 0.0
     correct_ms: float = 0.0
     total_ms: float = 0.0
+    # Verifier time by cascade stage (numeric, fast, judge), summed over the claims; empty
+    # for a single verifier. A stage that was skipped contributes nothing.
+    stage_ms: dict[str, float] = {}
 
 
 class DocumentInfo(BaseModel):

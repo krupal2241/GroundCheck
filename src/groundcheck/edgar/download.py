@@ -98,7 +98,7 @@ def load_submissions(
         logger.info("%s: using cached submissions index %s", company.ticker, path)
     else:
         _atomic_write(path, client.get(submissions_url(company.cik)))
-    return json.loads(path.read_text())
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def resolve_latest_10k(
@@ -125,7 +125,7 @@ def download_filing(client: SecClient, company: Company, raw_dir: Path = DEFAULT
 
     if path.exists():
         if meta_path.exists():
-            expected = json.loads(meta_path.read_text())["sha256"]
+            expected = json.loads(meta_path.read_text(encoding="utf-8"))["sha256"]
             actual = _sha256(path.read_bytes())
             if actual != expected:
                 raise ConfigError(

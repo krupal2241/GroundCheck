@@ -322,7 +322,14 @@ def run(
                 summary.failed.append((question.id, str(exc)))
                 echo(f"  {prefix}: FAILED: {exc}")
                 continue
-            append_record(record, candidates_path(question.ticker, candidates_dir))
+            path = candidates_path(question.ticker, candidates_dir)
+            if any(r.candidate_id == record.candidate_id for r in read_candidates(path)):
+                # Another run (or an earlier crash after the write) already stored it:
+                # never write a second copy of a candidate.
+                summary.already_done += 1
+                echo(f"  {prefix}: already stored by another run; skipped")
+                continue
+            append_record(record, path)
             summary.written += 1
             summary.claims += len(record.claims)
             cached = " (cached)" if record.answer_model.cached else ""

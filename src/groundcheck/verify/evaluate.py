@@ -536,7 +536,7 @@ def load_results(path: Path) -> EvalResults:
     if not path.is_file():
         return EvalResults()
     try:
-        return EvalResults.model_validate_json(path.read_text())
+        return EvalResults.model_validate_json(path.read_text(encoding="utf-8"))
     except ValidationError as exc:
         raise ConfigError(
             f"{path} is not a valid results file; move it away first:\n{exc}"
@@ -593,8 +593,8 @@ def evaluate_verifiers(
             "no hosted model was called."
         )
     results_dir.mkdir(parents=True, exist_ok=True)
-    json_path.write_text(results.model_dump_json(indent=2) + "\n")
-    (results_dir / "verifier_eval.md").write_text(format_markdown(results))
+    json_path.write_text(results.model_dump_json(indent=2) + "\n", encoding="utf-8")
+    (results_dir / "verifier_eval.md").write_text(format_markdown(results), encoding="utf-8")
     return results
 
 
