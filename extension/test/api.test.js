@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { File } from "node:buffer";
 import { ApiError, makeClient } from "../lib/api.js";
 
 function fakeFetch(handler) {

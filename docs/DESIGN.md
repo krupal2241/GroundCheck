@@ -2178,7 +2178,7 @@ the active document in `chrome.storage`, and the adapter interface with only the
 `screen_request` allows loopback origins and `chrome-extension://<id>` origins from
 `--allow-origin` plus the bundled ID, answers CORS preflights for them and refuses everything
 else with 403; the manifest's CSP limits connections to `127.0.0.1`. Node's test runner runs
-the pure modules and the manifest checks (`node --test extension/test`, also run by
+the pure modules and the manifest checks (`node --test extension/test/*.test.js`, also run by
 `tests/test_extension.py` when node exists). The activeTab permission is granted by the
 toolbar click or the context-menu click, which is what lets the panel read the selection.
 

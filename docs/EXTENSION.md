@@ -74,7 +74,7 @@ copy with another ID, start the server with `groundcheck serve --allow-origin <t
 - **Accuracy is not established here.** Use the numbers from `groundcheck report`, not this
   tool, to know how often it is right; the cascade's thresholds are provisional until they are
   calibrated on labeled data.
-- **Not tested in real Chrome yet.** The code is unit-tested (`node --test extension/test`
+- **Not tested in real Chrome yet.** The code is unit-tested (`node --test extension/test/*.test.js`
   and `pytest tests/test_extension.py`); loading it in Chrome is a manual step listed in
   docs/DESIGN.md, "Needs verification on a Mac".
 
@@ -82,7 +82,7 @@ copy with another ID, start the server with `groundcheck serve --allow-origin <t
 
 No build step: the files in `extension/` are what Chrome loads. Logic that does not touch
 `chrome.*` lives in `extension/lib/` (`request.js`, `format.js`, `api.js`, `adapters.js`,
-`state.js`) and is tested with `node --test extension/test`. The panel builds the page from
+`state.js`) and is tested with `node --test extension/test/*.test.js`. The panel builds the page from
 text nodes only (never `innerHTML`), the content security policy allows only the extension's
 own scripts and connections to `127.0.0.1`, and the permissions are `activeTab`, `storage`,
 `sidePanel`, `contextMenus` and `scripting`, with host access only to `http://127.0.0.1/*`.

@@ -19,9 +19,12 @@ EXTENSION = ROOT / "extension"
 def test_extension_unit_tests_pass_under_node():
     node = shutil.which("node")
     if node is None:
-        pytest.skip("node is not installed: run `node --test extension/test` where it is")
+        pytest.skip("node is not installed: run `node --test extension/test/*.test.js` where it is")
+    # Explicit files: from Node 22 on, a directory argument is no longer expanded.
+    files = sorted(str(p) for p in (EXTENSION / "test").glob("*.test.js"))
+    assert files
     done = subprocess.run(
-        [node, "--test", str(EXTENSION / "test")],
+        [node, "--test", *files],
         capture_output=True, text=True, timeout=120, cwd=ROOT,
     )  # fmt: skip
     assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-1000:]
