@@ -13,6 +13,13 @@ Examples:
     python scripts/generate_candidates.py --company AAPL --batch-size 5 --sleep-between-batches 60
     python scripts/generate_candidates.py --provider hf-local --model Qwen/Qwen2.5-3B-Instruct
 
+    # The new 30 questions, all three modes, gentle on a fanless laptop (batch 5, 60 s
+    # pauses). See what is left first (no model is called), then run it:
+    python scripts/generate_candidates.py --mode all --new-questions-only --plan \\
+        --questions data/questions/candidate_questions_2.yaml
+    caffeinate -i python scripts/generate_candidates.py --mode all --new-questions-only \\
+        --questions data/questions/candidate_questions_2.yaml
+
 Run `python scripts/generate_candidates.py --help` for every option. Needs the package
 installed (`pip install -e .`).
 """

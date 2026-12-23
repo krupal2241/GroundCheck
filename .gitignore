@@ -30,6 +30,9 @@ data/cache/
 # fine-tuned model weights (hundreds of MB).
 data/training/
 models/
+# Public hallucination datasets fetched with `groundcheck fetch-public` (licenses restrict
+# redistribution; see docs/PUBLIC_DATASETS.md).
+data/public/
 
 # OS / editor
 .DS_Store

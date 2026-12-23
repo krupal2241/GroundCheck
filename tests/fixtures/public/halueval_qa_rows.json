@@ -1,0 +1,20 @@
+[
+ {
+  "knowledge": "Arthur's Magazine (1844-1846) was an American literary periodical published in Philadelphia. First for Women was started in 1989.",
+  "question": "Which magazine was started first, Arthur's Magazine or First for Women?",
+  "right_answer": "Arthur's Magazine",
+  "hallucinated_answer": "First for Women was started first."
+ },
+ {
+  "knowledge": "The Eiffel Tower is in Paris and was completed in 1889.",
+  "question": "When was the Eiffel Tower completed?",
+  "right_answer": "1889",
+  "hallucinated_answer": "1925"
+ },
+ {
+  "knowledge": "Mount Everest is 8,849 metres tall.",
+  "question": "How tall is Mount Everest?",
+  "right_answer": "8,849 metres",
+  "hallucinated_answer": "9,100 metres"
+ }
+]

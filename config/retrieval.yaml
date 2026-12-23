@@ -19,7 +19,7 @@
 #             --table-captions` (then rebuild the dense indexes); with the committed
 #             chunks, which have no captions, it changes nothing. Stored chunk text is
 #             never changed.
-#   Both are off by default; the `*-aliases`, `*-tablectx` and `*-numbers` variants
+#   Both are off by default; the `*-aliases`, `*-captions` and `*-numbers` variants
 #   below exist so `eval-retrieval --compare` can A/B them against `hybrid`. They use
 #   the same dense index as `hybrid`, so no index has to be built for them.
 #
@@ -74,7 +74,7 @@ variants:
     embedder: bge-small
     bm25: true
     number_aliases: true
-  hybrid-tablectx:
+  hybrid-captions:
     description: "hybrid + table captions in the BM25 text (needs chunk --table-captions)"
     embedder: bge-small
     bm25: true

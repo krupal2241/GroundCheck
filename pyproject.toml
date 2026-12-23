@@ -85,6 +85,13 @@ app = [
     "uvicorn>=0.29",
 ]
 
+# Downloading public hallucination datasets (`groundcheck fetch-public`). Never installed
+# in CI: tests use tiny fixtures and never download.
+public = [
+    "datasets>=2.19",
+    "huggingface_hub>=0.23",
+]
+
 [project.scripts]
 groundcheck = "groundcheck.cli:main"
 

@@ -86,7 +86,9 @@ def make_verifier(name: str, options: VerifierOptions | None = None) -> Verifier
         )
     if name == "finetuned":
         if options.finetuned_path is None:
-            raise VerifierError("the finetuned verifier needs --finetuned-path <model dir>")
+            raise VerifierError(
+                "the finetuned verifier needs --finetuned-path (or --model-path) <model dir>"
+            )
         from groundcheck.verify.finetuned import FineTunedVerifier
 
         return FineTunedVerifier(options.finetuned_path, options.device)

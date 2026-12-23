@@ -42,7 +42,7 @@ the idea.
 
 ## Current status (update this when work lands)
 
-- Built and tested (687 tests, CI): EDGAR download; parsing of Items 1, 1A, 7, 8 including
+- Built and tested (738 tests, CI): EDGAR download; parsing of Items 1, 1A, 7, 8 including
   cross-reference recovery for JPM and XOM; chunking; per-company FAISS indexes; retrieval
   variants (default hybrid dense plus BM25 with RRF); local LLM layer; generation in three
   modes (rag, no-context, wrong-context); claim splitter with validator; labeling CLI;
@@ -58,26 +58,41 @@ the idea.
   in-memory index; the `check` service, `groundcheck check`, `groundcheck serve` (local
   API) and a "Check any document" tab in the Gradio app; corrected answers (remove,
   rewrite with re-check and fallback); the `[app]` extra and its doctor check.
+- Built on branch `eval-expansion`, tested on fakes and fixtures only, **not yet run on
+  real data or models**: percent vs percentage points (and basis points) in the numeric
+  verifier; HHEM truncation counting and the truncation line in the report; public
+  datasets (`fetch-public`, `eval-public`, loaders for RAGTruth, HaluEval QA and
+  summarization, LLM-AggreFact; the report's "Public datasets" section; docs/PUBLIC_DATASETS.md);
+  the `hybrid-captions` variant, `eval-retrieval --variants`; the rewritten Colab notebook
+  `notebooks/finetune_verifier.ipynb`, `eval-verifiers --model-path` and
+  docs/colab_finetune_steps.md; `generate_candidates.py --mode all`, `--plan` and
+  `--new-questions-only` (90 candidates are still to generate for the 30 new questions).
 - Candidate generation has been run: about 243 unlabeled claims over six companies. It
   is short on yes_no and unanswerable claims (those question types yield few claims) and on
   wrong-context claims. The 30 new questions are meant to fix the yes_no/unanswerable gap;
   they have not been generated.
 - Labeling has just started. Confirmed labels: a handful (target below).
 - Next for the human: run `groundcheck refilter-candidates --dry-run`, read it, then run
-  it for real; generate candidates for the new question file; label 40, then run
-  `eval-verifiers` and `error-report`; then `calibrate-cascade` once there are at least 30
-  (better 100) labels.
+  it for real; generate candidates for the new question file (overnight:
+  `caffeinate -i python scripts/generate_candidates.py --mode all --new-questions-only
+  --questions data/questions/candidate_questions_2.yaml`, after `--plan`); label 40, then
+  run `eval-verifiers` and `error-report`; then `calibrate-cascade` once there are at
+  least 30 (better 100) labels. In parallel, with cooldowns: `fetch-public` and
+  `eval-public` with small limits, the retrieval flag comparison and the Colab run
+  (docs/DESIGN.md, "Needs verification on a Mac", items 15 to 20).
 - NOT done: any measured verifier accuracy; retraining the fine-tuned model on the new
-  JPM + BRK-B split; calibrated cascade thresholds; browser extension; tests on public
-  datasets; everything listed under "Needs verification on a Mac" (docs/DESIGN.md, items
-  10 to 14 are new).
-- Known issues: (1) the numeric verifier cannot tell "percent" from "percentage points";
-  (2) HHEM input truncation is not counted; (3) table and multi-step retrieval recall is
-  weak (about 0.33 for tables at R@5); (4) the abstention filter is deliberately
-  conservative: a bare "X is not available." is rejected, a phrase that continues
-  ("... for 2019") is kept; read `refilter-candidates --dry-run` before trusting it;
-  (5) the answer-sentence highlighting maps paraphrased claims to sentences by word
-  overlap and can be wrong; (6) items listed under "Needs verification on a Mac" in
+  JPM + BRK-B split; calibrated cascade thresholds; browser extension; any run on public
+  datasets (code and fixtures only); FaithBench (skipped, see docs/PUBLIC_DATASETS.md);
+  everything listed under "Needs verification on a Mac" (docs/DESIGN.md, items 10 to 20
+  are new).
+- Known issues: (1) table and multi-step retrieval recall is weak (about 0.33 for tables
+  at R@5); (2) the abstention filter is deliberately conservative: a bare "X is not
+  available." is rejected, a phrase that continues ("... for 2019") is kept; read
+  `refilter-candidates --dry-run` before trusting it; (3) the answer-sentence
+  highlighting maps paraphrased claims to sentences by word overlap and can be wrong;
+  (4) public-dataset labels are response level and the RAGTruth three-label mapping is an
+  assumption (docs/THREATS_TO_VALIDITY.md); (5) the HHEM truncation limit (512 tokens) is a
+  conservative guess; (6) items listed under "Needs verification on a Mac" in
   docs/DESIGN.md.
 
 ## Labeling policy
@@ -135,7 +150,8 @@ for the cheap path on the Mac; clear reporting of p50/p95 latency per verifier.
       passages. Existing Gradio demo may be extended instead of replaced.
 - [ ] **Phase 5: Corrected answers (built, not yet measured).** Remove/rewrite from supported evidence, then
       re-verify; report how often the rewrite itself fails verification.
-- [ ] **Phase 6: Evaluation beyond the gold set.** (a) 10-K gold set results for every
+- [ ] **Phase 6: Evaluation beyond the gold set (public-dataset code, retrieval variants and
+      Colab notebook built, nothing run yet).** (a) 10-K gold set results for every
       verifier and the cascade; (b) public hallucination datasets (for example RAGTruth,
       HaluEval, LLM-AggreFact; confirm availability and licenses first, free downloads
       only) to test generalization outside 10-Ks; (c) retrain the fine-tuned verifier on
@@ -201,4 +217,32 @@ decides what to fix (retrieval, claim splitting, thresholds, training data, casc
 - 2026-12-23 (product-layer): The Hypothesis tolerance in
   `test_aliases_are_the_same_amount_in_other_units` was loosened from 1e-9 to 1e-8 (an alias
   is rounded to three decimals); no behavior change in `finnum`.
-
+- 2026-12-23 (eval-expansion): Percent and percentage points are different quantities in
+  `finnum` (a `points` flag; 100 basis points = 1 point); a bare table cell still matches
+  either. A claim in percent against a source in points is contradicted, per the labeling
+  guide.
+- 2026-12-23 (eval-expansion): HHEM truncation is counted with a Flan-T5 tokenizer and a
+  provisional 512-token limit; the report states the truncation line for every
+  minicheck/hhem/finetuned row, including zero, and "not counted" when unavailable.
+- 2026-12-23 (eval-expansion): Public datasets implemented: RAGTruth (MIT), HaluEval QA and
+  summarization (MIT/Apache-2.0), LLM-AggreFact (CC BY-ND 4.0, gated, evaluation only).
+  Skipped: FaithBench (CC BY-NC-SA 4.0 allows research, but multi-annotator span labels
+  need an aggregation rule not yet adopted), HaluEval dialogue and general (no claim /
+  no source document).
+- 2026-12-23 (eval-expansion): Label mapping for public data: binary sets map consistent ->
+  supported, hallucinated -> unsupported and have no gold `contradicted` (only binary
+  metrics); RAGTruth response level: no span -> supported, any Evident Conflict ->
+  contradicted, only Baseless Info -> unsupported. HaluEval QA claims are written
+  "Question: q Answer: a". RAGTruth outputs not of quality "good" are dropped.
+- 2026-12-23 (eval-expansion): `eval-public` passes a document whole (all chunks) when it
+  has at most top-k chunks (default 8) and uses the in-memory retrieval otherwise; the
+  top-k and variant are stored in the result. The binary view is primary; three-label
+  numbers only for typed datasets. A missing public result never blocks the README update.
+- 2026-12-23 (eval-expansion): `hybrid-tablectx` renamed `hybrid-captions` (same flags) so
+  `--compare` does not run two identical variants; defaults unchanged.
+- 2026-12-23 (eval-expansion): The Colab notebook is `notebooks/finetune_verifier.ipynb`
+  (the old `_colab` file was replaced). Hyperparameters stay the training script's
+  defaults (config/training.yaml only configures the data).
+- 2026-12-23 (eval-expansion): `--mode all` defaults to batch 5 and a 60 s cooldown
+  (none in a dry run); `--plan` makes no model call; existing candidate records are
+  never regenerated or rewritten.

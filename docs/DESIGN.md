@@ -1066,7 +1066,7 @@ as in the guide), else **contradicted** if any chunk's is contradicted, else
 **unsupported**; the chunk the verdict rests on is cited, and `score` is the highest
 P(supported). It plugs into `eval-verifiers --verifier finetuned --finetuned-path DIR`.
 
-**Colab** (`notebooks/finetune_verifier_colab.ipynb`): clone, install `.[train]`,
+**Colab** (`notebooks/finetune_verifier.ipynb`): clone, install `.[train]`,
 `build-training-data`, a 64-example smoke run, the real run, print `metrics.json` and
 the model card, optionally `eval-verifiers` on the gold set on the T4, and download
 the model as a zip. Latency must be re-measured on the Mac for the README.
@@ -2056,6 +2056,86 @@ used a relative tolerance of 1e-9 and Hypothesis found `n=999999999 thousand`: t
 `1000` for 999.999999 is rounded to three decimals, a relative error of exactly 1e-9. The
 tolerance is now 1e-8 (the code was not changed).
 
+## Evaluation expansion (branch `eval-expansion`), Parts A to F
+
+**Percent vs percentage points (`finnum.py`, `verify/numeric.py`).** `Quantity` has a
+`points` flag. "2 percentage points", "2 percent points", "2 %-points", "2 pp", "2 ppt",
+"200 basis points", "200 bps" and "200 bp" are percent-kind quantities with
+`points=True`; basis points are divided by 100 (so 100 bps equals 1 point) and get two
+more decimals. `same_number` refuses to match a point change with a plain percent
+("rose 2%" against "rose 2 percentage points": contradicted, as in
+docs/labeling_guide.md) and still matches a bare table cell (no unit) with either. The
+numeric verifier needed no other change: a percent claim whose only same-context
+percent fact is a point change has a rival fact of the same kind, which makes it
+contradicted. Limit: "2%" in a claim that really means points, with a source that says
+"2%", is judged by the unit written, not by the meaning.
+
+**Truncation counts for HHEM.** HHEM's `predict` truncates inside the model, so
+`HHEMVerifier` loads a Flan-T5 tokenizer (the checkpoint's `foundation` name if it has
+one, else `google/flan-t5-base`) and counts, after the latency clock stops, the pairs
+whose prompt (HHEM's template, approximated) is longer than `max_length` (default 512).
+`pairs`, `truncated_pairs` and `truncation_limit` land in `details`; `TruncationStats`
+gained `claims_counted` and `limit`. `groundcheck report` now states the truncation
+line for every minicheck/hhem/finetuned row (also when it is 0) and says "not counted
+for this run" when a verifier could not count. If the tokenizer cannot be loaded, the
+verdicts are unchanged and nothing is counted.
+
+**Public datasets (`publicdata/`).** `schema.py` (the common `PublicExample`, a JSONL
+cache under `data/public/`, gitignored), `datasets.py` (one pure `map_*` function per
+dataset plus `fetch_public`, the only function that downloads, through a lazy
+`datasets` import), `evaluate.py` (`eval-public`). Choices and licenses are in
+docs/PUBLIC_DATASETS.md; the label mapping is an assumption, listed in
+docs/THREATS_TO_VALIDITY.md. `eval-public` reuses the verifier factory, the metric
+helpers and the truncation counting of `eval-verifiers`. Evidence: each document goes
+through `ingest_text` (the 10-K chunker's 250-word windows); with more than `top_k`
+chunks the in-memory retrieval of the product layer picks the best `top_k` for the claim
+(default 8, any variant, `bm25` needs no model), with fewer all chunks are used. The
+top-k, the variant and how many documents were retrieved vs passed whole are in the
+result. Metrics: binary accuracy, balanced accuracy, macro-F1 over {supported, not
+supported}, per-class precision and recall, latency p50/p95 (verifier only; retrieval is
+timed separately), truncation, and `claims_sha256` of the example IDs; three-label
+numbers only for typed datasets (RAGTruth). Resumable: every example is appended to
+`results/public_eval_<dataset>_<verifier>.predictions.jsonl` as it finishes; the first
+line holds the settings and a mismatch needs `--restart`. `groundcheck report` has a
+"Public datasets" section ("Not run yet" until a result exists; a missing public result
+does not block the README update, unlike the 10-K results).
+
+**Retrieval variants queued for the Mac.** `hybrid-tablectx` was renamed
+`hybrid-captions` (same flags: `table_context`); `hybrid-aliases` already existed.
+`eval-retrieval --compare --variants a b c` compares only those variants and
+`--cooldown-seconds` pauses between variants (outside every timing). Defaults are
+unchanged; the exact commands are in "Needs verification on a Mac", item 15.
+
+**Colab notebook (`notebooks/finetune_verifier.ipynb`).** Replaces
+`finetune_verifier_colab.ipynb`. Plain Python cells only (no `!` or `%` magics), the
+choices in one cell, a friendly stop when no GPU is on, an anonymous clone of the public
+repo (no token), `build-training-data`, a table of split sizes and class balance, an
+optional 64-example smoke run, training with the script's defaults, a
+`metrics_summary.json` from the dev metrics the training script already computed, and a
+zip with `files.download`. The hyperparameters live in `scripts/train_verifier.py`, not
+in `config/training.yaml` (that file configures the data), so the notebook passes only
+the values it exposes. `eval-verifiers --model-path` is an alias of `--finetuned-path`.
+docs/colab_finetune_steps.md is the plain-English walkthrough.
+
+**Candidate generation for the new questions.** `generate_candidates.py --mode all` runs
+rag, no-context and wrong-context in turn (batch 5 and a 60 s pause by default, no pause
+in a dry run), then prints the new candidates and claims per company, mode and question
+type, computed from the records that did not exist before the run. Existing records are
+never rewritten or regenerated (a candidate ID is `question@mode@provider:model`).
+`--plan` lists what is left per company, mode and type and calls no model, builds no
+retriever and writes nothing; `--new-questions-only` leaves out the retrieval question
+file. A question that fails in a mode (for instance wrong-context with nothing
+mismatched to pick) makes the exit code 1 and is retried by running the same command
+again.
+
+**Tests** (offline, fixtures only): percent/points parsing and verdicts; HHEM counting
+with a counting tokenizer and a failing one; the report's truncation lines; every
+loader and label mapping on fixtures shaped like the real rows; fetch (cache,
+manifest, missing extra, gated hint); evaluation (metrics, binary-only datasets,
+retrieval for a long document, resume after a crash, changed settings, cooldown);
+the CLI and the report section; the retrieval config and `--variants`; the notebook;
+`--mode all`, `--plan` and the defaults.
+
 ## Needs verification on a Mac
 
 Nothing below could be checked without real models, which were deliberately not run.
@@ -2068,7 +2148,11 @@ Nothing below could be checked without real models, which were deliberately not 
 2. **MiniCheck input format.** The audit could not compare the (chunk, claim) pair
    encoding with MiniCheck's reference code. Compare a few scores with the `minicheck`
    package before trusting the MiniCheck row.
-3. **HHEM truncation** is not counted (its `predict` hides it).
+3. **HHEM truncation counting.** HHEM now counts truncated pairs with a Flan-T5
+   tokenizer and a 512-token limit that is a conservative guess, not read from the
+   checkpoint. Run `groundcheck eval-verifiers --verifier hhem --limit 20` and check the
+   "truncation (limit 512 tokens)" line appears; read the real maximum input length in
+   the HHEM model card and the loaded config, and set `max_length` if it differs.
 4. **Abstention patterns on real output.** `META_RE` was written from two real answers
    and a list of likely rewordings. After the next generation run, read the
    `claim_filter.rejections` whose reason starts with "about the passages" and the
@@ -2087,7 +2171,8 @@ Nothing below could be checked without real models, which were deliberately not 
    which changes the chunks files and makes every dense index stale. Not done here.
    `groundcheck chunk --table-captions`, then `groundcheck eval-retrieval --variant
    bm25-numbers` (needs no index) against `--variant bm25`; if it helps, rebuild the
-   dense index (`groundcheck index --variant hybrid`, heavy) and compare `hybrid-tablectx`.
+   dense index (`groundcheck index --variant hybrid`, heavy) and compare `hybrid-captions`
+   (renamed from `hybrid-tablectx`; see item 15 for the exact commands).
    Check a few captions by eye first: the "nearest preceding line" may be a footnote.
 9. **Number aliases on questions that contain amounts.** None of the 30 retrieval
    questions has one, so the flag is untested on real retrieval. Add a few such
@@ -2100,7 +2185,7 @@ Nothing below could be checked without real models, which were deliberately not 
     once the gold set exists, and read p50 and p95 against HHEM alone and the prompted
     judge alone. Check how often the judge stage is reached (`details["stage_latency_ms"]`
     in `results/predictions/cascade.jsonl`) and whether the numeric stage's confident
-    verdicts are right (it has no opinion on units "percent" vs "percentage points").
+    verdicts are right (it now tells "percent" from "percentage points", item 16).
 12. **The API and the app with real models.** `groundcheck serve` and the "Check any
     document" tab were only run with fakes. Start them with Ollama, `[embed]` and
     `[verifiers]` installed, check a real 10-K excerpt and a PDF, and watch memory: the
@@ -2112,4 +2197,57 @@ Nothing below could be checked without real models, which were deliberately not 
     rejected claim: confirm each is a genuine abstention and none is a filing fact. Check
     that the claims already in `data/labels/labels.jsonl` are listed as skipped, not
     changed. The 30 new questions (`candidate_questions_2.yaml`) have not been generated.
+15. **Retrieval flag runs (queued, not run).** `hybrid-aliases` (numeric aliases in the
+    BM25 query) and `hybrid-captions` (table captions in the BM25 text) are in
+    `config/retrieval.yaml`; the defaults are unchanged. Run them on the Mac, one step at a
+    time, with a cooldown (the Air is fanless; `--cooldown-seconds` pauses between
+    variants and is not counted in latency). Aliases need no rebuild:
 
+    ```
+    groundcheck eval-retrieval --compare --variants hybrid hybrid-aliases bm25 bm25-numbers --cooldown-seconds 30
+    ```
+
+    Captions change the chunk files, so every dense index goes stale. Do this last, then
+    re-run `hybrid` in the same comparison so both sides use the same chunks:
+
+    ```
+    groundcheck chunk --table-captions
+    groundcheck index --variant hybrid --cooldown-seconds 30
+    groundcheck eval-retrieval --compare --variants hybrid hybrid-aliases hybrid-captions hybrid-numbers --cooldown-seconds 30
+    ```
+
+    Check a few captions by eye first (item 8). Only change `default:` if a flag beats
+    `hybrid` on recall@5 by a margin larger than the noise of 30 questions (a few
+    questions), and none of the 30 questions has an amount in it (item 9).
+16. **Percent vs points on real claims.** Tested on synthetic sentences and the labeling
+    guide's example. After labeling, read the numeric verifier's contradicted verdicts on
+    percent claims and check that none is a "2%" the filing really writes as a point change
+    in a table and the claim paraphrases correctly.
+17. **Real dataset downloads and the license check.** Nothing was downloaded. Install
+    `pip install -e ".[public]"`, run `groundcheck fetch-public --dataset ragtruth --limit 50`
+    (then `halueval-qa`, `halueval-summarization`) and open the cached
+    `data/public/*.jsonl`: check the fields against the real rows (ids, `quality`, span
+    labels) and re-read the dataset cards and licenses in docs/PUBLIC_DATASETS.md. For
+    `llm-aggrefact` first log in (`huggingface-cli login`, a free token) and accept the
+    terms on the dataset page; its column names (`doc`, `claim`, `label`, `dataset`)
+    were not readable without a login, so the loader is untested on real rows. Keep the
+    downloaded data out of Git (`data/public/` is ignored) and never train on LLM-AggreFact.
+18. **Public-data evaluation on real models.** Run small first, with a cooldown, one
+    verifier at a time:
+    `groundcheck eval-public --dataset ragtruth --verifier hhem --limit 50 --cooldown-seconds 30`,
+    then `--verifier minicheck`, then a larger `--limit`. Check the truncation line, the
+    `retrieval` block of the result file (`documents_retrieved` should be nonzero for
+    RAGTruth QA and summaries), the latency (retrieval is separate), and that a re-run
+    after Ctrl-C resumes. `--retrieval-variant bm25` avoids loading the embedder. Run
+    `groundcheck report` and read the "Public datasets" section. RAGTruth responses are
+    long: expect many truncated pairs for the 512-token models, which is itself a finding.
+19. **The Colab notebook end to end.** Not run (no GPU here). Follow
+    docs/colab_finetune_steps.md on a free T4 and check each step: the clone and install
+    (`.[train]` may need a runtime restart on some Colab images), the split table, the
+    smoke test, the dev metrics, and the zip download; then unpack on the Mac and run
+    `groundcheck eval-verifiers --verifier finetuned --model-path models/verifier-deberta-v3-small`.
+    Note the Colab link in the steps only works once the notebook is on `main`.
+20. **`generate_candidates.py --mode all` with a real model.** Run `--plan` first (it works
+    offline), then the overnight command from docs/PLAN.md. Check the summary table, that
+    no existing record changed (`git diff --stat data/candidates`), and that wrong-context
+    failures (no mismatched passages) are only a few questions.

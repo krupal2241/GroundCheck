@@ -1,0 +1,12 @@
+[
+ {
+  "document": "The city council approved a new budget on Monday. The budget includes funds for roads and schools.",
+  "right_summary": "The council approved a budget with funds for roads and schools.",
+  "hallucinated_summary": "The council rejected a budget that cut funds for schools."
+ },
+ {
+  "document": "Scientists found a new species of frog in the Amazon basin this week.",
+  "right_summary": "Scientists found a new frog species in the Amazon.",
+  "hallucinated_summary": "Scientists found a new bird species in the Andes."
+ }
+]

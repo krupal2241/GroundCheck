@@ -4,14 +4,24 @@
     python scripts/generate_candidates.py --dry-run          # FakeProvider, no model
     python scripts/generate_candidates.py --mode no-context  # closed-book answers
     python scripts/generate_candidates.py --mode wrong-context --wrong-context-source mixed
+    python scripts/generate_candidates.py --mode all --new-questions-only \\
+        --questions data/questions/candidate_questions_2.yaml      # the overnight run
+
+`--mode all` runs rag, no-context and wrong-context one after another, with a smaller
+default batch (5) and a cooldown (60 s) for a fanless laptop, then prints how many NEW
+candidates and claims were added per company, mode and question type. Existing records
+are never overwritten or regenerated (a question with a record for the same model and
+mode is skipped). `--plan` prints what is still to do and calls no model at all.
 
 `--dry-run` uses the FakeProvider and writes to `data/cache/dry-run/candidates/`
 (gitignored), so a rehearsal never mixes into the committed candidates.
 """
 
 import argparse
+import copy
 import logging
 import sys
+from collections import Counter
 from pathlib import Path
 
 from groundcheck.chunking.base import DEFAULT_CHUNKS_DIR, chunks_path
@@ -52,6 +62,10 @@ from groundcheck.retrieval.variants import (
     load_retrieval_config,
 )
 
+DEFAULT_BATCH = 10
+ALL_BATCH = 5  # --mode all: smaller batches, a pause after each (fanless 8 GB laptop)
+ALL_COOLDOWN = 60.0
+
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
@@ -59,7 +73,12 @@ def build_parser() -> argparse.ArgumentParser:
         description="Retrieve, answer and split into claims; append to data/candidates/.",
     )
     parser.add_argument("--company", nargs="+", metavar="TICKER", help="limit to tickers")
-    parser.add_argument("--batch-size", type=int, default=10, help="questions per batch")
+    parser.add_argument(
+        "--batch-size",
+        type=int,
+        default=None,
+        help=f"questions per batch (default {DEFAULT_BATCH}; {ALL_BATCH} with --mode all)",
+    )
     parser.add_argument("--limit", type=int, default=None, help="at most N new questions")
     parser.add_argument(
         "--sleep-between-batches",
@@ -71,24 +90,36 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--cooldown-seconds",
         type=float,
-        default=0.0,
+        default=None,
         metavar="SECONDS",
         help="the same pause under the name `groundcheck index` and `eval-verifiers` use "
-        "(default 0; the larger of the two options wins). On a fanless laptop try 60 "
-        "with --batch-size 5",
+        f"(default 0; {ALL_COOLDOWN:g} with --mode all and no --dry-run; the larger of the "
+        "two options wins). On a fanless laptop try 60 with --batch-size 5",
     )
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="use the FakeProvider (no model) and write under data/cache/dry-run/",
+        help="use the FakeProvider (no LLM call, no model) and write under data/cache/dry-run/",
+    )
+    parser.add_argument(
+        "--plan",
+        action="store_true",
+        help="only print how many questions are still to do per company, mode and question "
+        "type; no LLM, no embedder, nothing written",
+    )
+    parser.add_argument(
+        "--new-questions-only",
+        action="store_true",
+        help="use only the --questions file, not the retrieval question file",
     )
     add_llm_options(parser)
     parser.add_argument(
         "--mode",
-        choices=MODES,
+        choices=(*MODES, "all"),
         default="rag",
         help="rag: answer from the retrieved passages; no-context: closed-book; "
-        "wrong-context: answer from passages of another company or another Item",
+        "wrong-context: answer from passages of another company or another Item; "
+        "all: the three in turn, with a summary of the new claims",
     )
     parser.add_argument(
         "--wrong-context-source",
@@ -130,20 +161,117 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _apply_defaults(args: argparse.Namespace) -> None:
+    """Batch size and cooldown: the plain defaults, or the gentler ones of `--mode all`."""
+    overnight = args.mode == "all"
+    if args.batch_size is None:
+        args.batch_size = ALL_BATCH if overnight else DEFAULT_BATCH
+    if args.cooldown_seconds is None:
+        args.cooldown_seconds = (
+            ALL_COOLDOWN if overnight and not (args.dry_run or args.plan) else 0.0
+        )
+
+
 def _run(args: argparse.Namespace) -> int:
+    _apply_defaults(args)
     if args.batch_size < 1 or (args.limit is not None and args.limit < 0):
         raise ConfigError("--batch-size must be at least 1 and --limit non-negative")
     if args.cooldown_seconds < 0 or args.sleep_between_batches < 0:
         raise ConfigError("--cooldown-seconds and --sleep-between-batches must not be negative")
+    if args.mode == "all" or args.plan:
+        return _run_all(args)
+    return _run_mode(args)
+
+
+def _questions(args: argparse.Namespace, companies):
+    retrieval = None if args.new_questions_only else args.retrieval_questions
+    return collect_questions(companies, args.questions, retrieval, tickers=args.company)
+
+
+def _model_tag(args: argparse.Namespace, llm_config) -> str:
+    """`provider:model` as in candidate IDs, without building a provider."""
+    if args.dry_run:
+        return f"fake:{args.model or 'fake-model'}"
+    name = args.provider or llm_config.provider
+    model = args.model or (llm_config.hf_model if name == "hf-local" else llm_config.model)
+    return f"{name}:{model}"
+
+
+def _snapshot(out_dir: Path, tickers: list[str]) -> dict[str, "object"]:
+    return {
+        r.candidate_id: r for t in tickers for r in read_candidates(candidates_path(t, out_dir))
+    }
+
+
+def _format_table(title: str, counts: Counter, unit: str) -> list[str]:
+    """Rows (company, mode, question type) -> count, with totals per mode and in all."""
+    lines = [title, f"  {'company':8s} {'mode':14s} {'question type':16s} {unit:>8s}"]
+    for (ticker, mode, qtype), n in sorted(counts.items()):
+        lines.append(f"  {ticker:8s} {mode:14s} {qtype:16s} {n:8d}")
+    per_mode = Counter()
+    for (_, mode, _), n in counts.items():
+        per_mode[mode] += n
+    lines += [f"  total {mode}: {n}" for mode, n in sorted(per_mode.items())]
+    lines.append(f"  total: {sum(counts.values())}")
+    return lines
+
+
+def _run_all(args: argparse.Namespace) -> int:
+    """`--plan`, or every mode in turn followed by a summary of what was added."""
+    companies = load_companies(args.config)
+    llm_config = load_llm_config(args.llm_config)
+    questions = _questions(args, companies)
+    if not questions:
+        print(f"No questions with text yet in {args.questions}; nothing to generate.")
+        return 1
+    modes = list(MODES) if args.mode == "all" else [args.mode]
+    out_dir = args.out_dir or (DRY_RUN_CANDIDATES_DIR if args.dry_run else DEFAULT_CANDIDATES_DIR)
+    tickers = sorted({q.ticker for q in questions})
+    before = _snapshot(out_dir, tickers)
+    if args.plan:
+        tag = _model_tag(args, llm_config)
+        todo: Counter = Counter()
+        for mode in modes:
+            for q in questions:
+                if f"{q.id}@{mode}@{tag}" not in before:
+                    todo[(q.ticker, mode, q.qtype)] += 1
+        print(f"{len(questions)} question(s) x {len(modes)} mode(s) with {tag}; output {out_dir}")
+        if todo:
+            print("\n".join(_format_table("Still to generate (candidates):", todo, "questions")))
+        else:
+            print("Nothing to do: every question already has a candidate in every mode.")
+        return 0
+    exit_code = 0
+    for mode in modes:
+        mode_args = copy.copy(args)
+        mode_args.mode = mode
+        print(f"\n=== mode {mode} ===")
+        exit_code = max(exit_code, _run_mode(mode_args))
+    after = _snapshot(out_dir, tickers)
+    new = [r for cid, r in after.items() if cid not in before]
+    candidates = Counter((r.ticker, r.mode, r.qtype) for r in new)  # type: ignore[attr-defined]
+    claims: Counter = Counter()
+    for r in new:
+        claims[(r.ticker, r.mode, r.qtype)] += len(r.claims)  # type: ignore[attr-defined]
+    print("\n=== Summary: new records only; existing records were not touched ===")
+    if not new:
+        print("No new candidates were added (everything was already generated).")
+    else:
+        print("\n".join(_format_table("New claims:", claims, "claims")))
+        print(f"New candidates: {sum(candidates.values())}")
+    if exit_code:
+        print("Some questions failed (listed above); run the same command again to retry them.")
+    return exit_code
+
+
+def _run_mode(args: argparse.Namespace) -> int:
     companies = load_companies(args.config)
     llm_config = load_llm_config(args.llm_config)
     if args.top_k is not None:
         llm_config = llm_config.model_copy(update={"top_k": args.top_k})
     if ensure_template(args.questions, companies):
         print(f"Created the question template {args.questions}; fill in the questions.")
-    questions = collect_questions(
-        companies, args.questions, args.retrieval_questions, tickers=args.company
-    )
+    questions = _questions(args, companies)
     if not questions:
         print(
             f"No questions with text yet in {args.questions} or {args.retrieval_questions}; "

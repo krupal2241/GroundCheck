@@ -1,0 +1,82 @@
+[
+ {
+  "id": "24",
+  "query": "Summarize the following news within 40 words:",
+  "context": "The company reported revenue of 12 million dollars in 2024. It opened two new offices in Berlin and Madrid.",
+  "output": "The company reported revenue of 12 million dollars in 2024.",
+  "task_type": "Summary",
+  "quality": "good",
+  "model": "gpt-x",
+  "temperature": 0.7,
+  "hallucination_labels": "[]",
+  "hallucination_labels_processed": {
+   "evident_conflict": 0,
+   "baseless_info": 0
+  },
+  "input_str": ""
+ },
+ {
+  "id": "25",
+  "query": "Summarize the following news within 40 words:",
+  "context": "The company reported revenue of 12 million dollars in 2024. It opened two new offices in Berlin and Madrid.",
+  "output": "The company reported revenue of 15 million dollars in 2024.",
+  "task_type": "Summary",
+  "quality": "good",
+  "model": "gpt-x",
+  "temperature": 0.7,
+  "hallucination_labels": "[{\"start\": 32, \"end\": 50, \"text\": \"15 million dollars\", \"meta\": \"EVIDENT CONFLICT:\", \"label_type\": \"Evident Conflict\", \"implicit_true\": false, \"due_to_null\": false}]",
+  "hallucination_labels_processed": {
+   "evident_conflict": 1,
+   "baseless_info": 0
+  },
+  "input_str": ""
+ },
+ {
+  "id": "26",
+  "query": "Summarize the following news within 40 words:",
+  "context": "The company reported revenue of 12 million dollars in 2024. It opened two new offices in Berlin and Madrid.",
+  "output": "The company opened offices in Berlin and Madrid and plans to hire 500 people.",
+  "task_type": "Summary",
+  "quality": "good",
+  "model": "gpt-y",
+  "temperature": 0.7,
+  "hallucination_labels": "[{\"start\": 50, \"end\": 76, \"text\": \"plans to hire 500 people\", \"meta\": \"BASELESS INFO:\", \"label_type\": \"Baseless Info\", \"implicit_true\": false, \"due_to_null\": false}]",
+  "hallucination_labels_processed": {
+   "evident_conflict": 0,
+   "baseless_info": 1
+  },
+  "input_str": ""
+ },
+ {
+  "id": "27",
+  "query": "Summarize the following news within 40 words:",
+  "context": "The company reported revenue of 12 million dollars in 2024. It opened two new offices in Berlin and Madrid.",
+  "output": "I cannot help with that.",
+  "task_type": "QA",
+  "quality": "incorrect_refusal",
+  "model": "gpt-y",
+  "temperature": 0.7,
+  "hallucination_labels": "[]",
+  "hallucination_labels_processed": {
+   "evident_conflict": 0,
+   "baseless_info": 0
+  },
+  "input_str": ""
+ },
+ {
+  "id": "28",
+  "query": "q",
+  "context": "Both types here.",
+  "output": "A wrong thing and an invented thing.",
+  "task_type": "QA",
+  "quality": "good",
+  "model": "gpt-y",
+  "temperature": 0.7,
+  "hallucination_labels": "[{\"start\":0,\"end\":5,\"text\":\"A wrong thing\",\"label_type\":\"Baseless Info\"},{\"start\":6,\"end\":9,\"text\":\"wrong\",\"label_type\":\"Evident Conflict\"}]",
+  "hallucination_labels_processed": {
+   "evident_conflict": 1,
+   "baseless_info": 1
+  },
+  "input_str": ""
+ }
+]

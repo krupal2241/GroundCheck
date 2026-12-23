@@ -36,6 +36,7 @@ from pydantic import ValidationError
 
 from groundcheck.config import REPO_ROOT
 from groundcheck.labeling.schema import LABELS
+from groundcheck.publicdata.evaluate import PublicEvalResult, load_public_results
 from groundcheck.retrieval.evaluate import RetrievalReport
 from groundcheck.verify.evaluate import (
     NOT_SHOWN,
@@ -45,6 +46,7 @@ from groundcheck.verify.evaluate import (
 )
 
 COMPARE_FILE = "compare.json"
+TRUNCATING_VERIFIERS = frozenset({"minicheck", "hhem", "finetuned"})
 RESULTS_START = "<!-- RESULTS:START -->"
 RESULTS_END = "<!-- RESULTS:END -->"
 BALANCE_START = "<!-- BALANCE:START -->"
@@ -67,6 +69,7 @@ class Inputs:
     retrieval: dict[str, RetrievalReport] = field(default_factory=dict)  # file name -> report
     compare: dict | None = None  # compare.json, if `eval-retrieval --compare` has run
     other_results: list[str] = field(default_factory=list)
+    public: list[PublicEvalResult] = field(default_factory=list)  # results/public_eval_*.json
     balance: dict | None = None  # see class_balance()
     missing: list[str] = field(default_factory=list)  # "what: how to make it"
     problems: list[str] = field(default_factory=list)
@@ -115,8 +118,12 @@ def load_inputs(
         )
     if results_dir.is_dir():
         inputs.other_results = sorted(
-            p.name for p in results_dir.glob("*.json") if p.name != "verifier_eval.json"
+            p.name
+            for p in results_dir.glob("*.json")
+            if p.name != "verifier_eval.json" and not p.name.startswith("public_eval_")
         )
+    inputs.public, public_problems = load_public_results(results_dir)
+    inputs.problems += public_problems
     compare_path = retrieval_dir / COMPARE_FILE
     if compare_path.is_file():
         try:
@@ -290,14 +297,17 @@ def verifier_table(results: EvalResults | None) -> list[str]:
                 f"{_pct(r.accuracy_parse_errors_wrong)} (supported vs not: "
                 f"{_pct(r.binary_accuracy_parse_errors_wrong)}).",
             ]
-        if r.truncation is not None and r.truncation.truncated_pairs:
+        if r.truncation is not None:
             t = r.truncation
+            limit = f" (limit {t.limit} tokens)" if t.limit else ""
             lines += [
                 "",
-                f"{r.verifier}: {t.truncated_pairs} of {t.pairs} (chunk, claim) inputs "
-                f"exceeded the model's token limit and lost the end of the chunk "
-                f"({t.claims_affected} claim(s) affected).",
+                f"{r.verifier}: truncation{limit}: {t.truncated_pairs} of {t.pairs} "
+                f"(chunk, claim) inputs exceeded the model's token limit and lost the end of "
+                f"the chunk ({t.claims_affected} of {r.n} claim(s) affected).",
             ]
+        elif r.verifier in TRUNCATING_VERIFIERS:
+            lines += ["", f"{r.verifier}: truncation was not counted for this run."]
     lines += [
         "",
         "Accuracy and macro-F1 are over three labels (supported, contradicted, "
@@ -423,6 +433,62 @@ def balance_table(balance: dict | None) -> list[str]:
     return lines
 
 
+def _pr(metrics) -> str:
+    return f"{_pct(metrics.precision)} / {_pct(metrics.recall)}"
+
+
+def public_table(inputs: Inputs) -> list[str]:
+    """Public-dataset results. Absent results are "Not run yet", never an error: these
+    need a download and a model run the human starts on purpose."""
+    if not inputs.public:
+        return [
+            "*Not run yet:* `groundcheck fetch-public --dataset NAME` then "
+            "`groundcheck eval-public --dataset NAME --verifier V` write "
+            "`results/public_eval_<dataset>_<verifier>.json` "
+            "(see docs/PUBLIC_DATASETS.md).",
+            "",
+        ]
+    lines = [
+        "| Dataset | Verifier | n | Accuracy | Balanced acc. | Macro-F1 | "
+        "Supported P / R | Not supported P / R | Latency p50 / p95 | Truncated | Top-k |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for r in sorted(inputs.public, key=lambda r: (r.dataset, r.verifier)):
+        b = r.binary
+        truncated = (
+            "not counted"
+            if r.truncation is None
+            else f"{r.truncation.truncated_pairs} of {r.truncation.pairs}"
+        )
+        lines.append(
+            f"| {r.dataset} | {r.verifier} | {r.n} | {_pct(b.accuracy)} | "
+            f"{_pct(b.balanced_accuracy)} | {_pct(b.macro_f1)} | "
+            f"{_pr(b.per_class['supported'])} | {_pr(b.per_class['not_supported'])} | "
+            f"{_ms(r.latency.p50_ms)} / {_ms(r.latency.p95_ms)} | {truncated} | "
+            f"{r.retrieval.top_k} |"
+        )
+    lines += [
+        "",
+        "Binary view: *supported* vs *not supported* (contradicted and unsupported merged); "
+        "an `uncertain` verdict counts as wrong. Balanced accuracy is the mean of the two "
+        "recalls, because public sets are not balanced. Documents longer than top-k "
+        "chunks go through retrieval; shorter ones are passed whole (chunked). Label "
+        "mapping and licenses: docs/PUBLIC_DATASETS.md, docs/THREATS_TO_VALIDITY.md.",
+        "",
+    ]
+    for r in sorted(inputs.public, key=lambda r: (r.dataset, r.verifier)):
+        if r.three_way is not None:
+            t = r.three_way
+            lines.append(
+                f"{r.dataset} / {r.verifier}, three labels (RAGTruth-style conflict -> "
+                f"contradicted, baseless -> unsupported): accuracy {_pct(t.accuracy)}, "
+                f"macro-F1 {_pct(t.macro_f1)}."
+            )
+    if any(r.three_way is not None for r in inputs.public):
+        lines.append("")
+    return lines
+
+
 def results_markdown(inputs: Inputs, figures: list[str]) -> str:
     lines = [
         "# Results",
@@ -448,6 +514,7 @@ def results_markdown(inputs: Inputs, figures: list[str]) -> str:
         lines += group_table(inputs.verifier, "by_company", "Company")
         lines += suggestion_section(inputs.verifier)
         lines += ["## Confusion matrices", "", *confusion_tables(inputs.verifier)]
+    lines += ["## Public datasets", "", *public_table(inputs)]
     if figures:
         lines += ["## Charts", ""] + [f"![{Path(f).stem}](figures/{Path(f).name})" for f in figures]
         lines.append("")
@@ -475,6 +542,9 @@ def readme_section(inputs: Inputs) -> str:
         "### Verifier benchmark",
         "",
         *verifier_table(inputs.verifier),
+        "### Public datasets",
+        "",
+        *public_table(inputs),
         "Confusion matrices, per-edge-case and per-mode accuracy and charts: "
         "[docs/RESULTS.md](docs/RESULTS.md).",
     ]

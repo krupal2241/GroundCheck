@@ -1,0 +1,26 @@
+[
+ {
+  "dataset": "AggreFact-CNN",
+  "doc": "The mayor opened the bridge on Tuesday after two years of work.",
+  "claim": "The mayor opened the bridge on Tuesday.",
+  "label": 1
+ },
+ {
+  "dataset": "AggreFact-CNN",
+  "doc": "The mayor opened the bridge on Tuesday after two years of work.",
+  "claim": "The mayor closed the bridge on Friday.",
+  "label": 0
+ },
+ {
+  "dataset": "TofuEval-MeetB",
+  "doc": "Alice proposed a vote. Bob seconded it.",
+  "claim": "Bob seconded Alice's proposal.",
+  "label": 1
+ },
+ {
+  "dataset": "TofuEval-MeetB",
+  "doc": "Alice proposed a vote. Bob seconded it.",
+  "claim": "Carol blocked the vote.",
+  "label": 0
+ }
+]

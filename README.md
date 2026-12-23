@@ -257,6 +257,25 @@ Each claim is labeled **supported**, **contradicted**, **unsupported** or **unce
 that were searched, so a retrieval miss is visible. The cascade's thresholds are
 provisional until they are calibrated on labeled data.
 
+## Evaluating on public datasets
+
+Besides the hand-labeled 10-K gold set, the same verifiers can be run on public
+hallucination datasets (RAGTruth, HaluEval, LLM-AggreFact) to see how they behave outside
+10-Ks. Nothing is downloaded unless you ask; licenses, label mapping and caveats are in
+[docs/PUBLIC_DATASETS.md](docs/PUBLIC_DATASETS.md).
+
+```
+pip install -e ".[public]"
+groundcheck fetch-public --dataset ragtruth --limit 300 --seed 0
+groundcheck eval-public --dataset ragtruth --verifier hhem --limit 100 --cooldown-seconds 30
+groundcheck report        # adds a "Public datasets" section to docs/RESULTS.md
+```
+
+Long documents go through the same chunking and retrieval as any ingested document
+(`--top-k`, `--retrieval-variant`). Results are written to
+`results/public_eval_<dataset>_<verifier>.json`; an interrupted run resumes when you
+repeat the command.
+
 ## How to reproduce
 
 | Step | Command | Output |
@@ -267,7 +286,8 @@ provisional until they are calibrated on labeled data.
 | Candidates | `python scripts/generate_candidates.py --mode {rag,no-context,wrong-context}` | `data/candidates/*.jsonl` |
 | Gold set | `groundcheck label-check && groundcheck export-labels` | `data/eval/gold_labels.jsonl` |
 | Verifiers | `groundcheck eval-verifiers --verifier numeric prompted hhem minicheck` | `results/verifier_eval.{json,md}`, `results/predictions/` |
-| Fine-tuned verifier | `notebooks/finetune_verifier_colab.ipynb`, then `--verifier finetuned --finetuned-path models/...` | `models/` (not committed) |
+| Public datasets | `groundcheck fetch-public --dataset NAME`, then `groundcheck eval-public --dataset NAME --verifier V` | `results/public_eval_*.json` (data in `data/public/`, not committed) |
+| Fine-tuned verifier | `notebooks/finetune_verifier.ipynb`, then `--verifier finetuned --finetuned-path models/...` | `models/` (not committed) |
 | Error analysis | `groundcheck error-report` | `results/error_report.md` |
 | Report | `groundcheck report` | this README's results, `docs/RESULTS.md`, `docs/figures/` |
 
@@ -310,6 +330,8 @@ Ollama build can change outputs even at temperature 0.
 - [docs/MODEL_CARD.md](docs/MODEL_CARD.md): the fine-tuned verifier
 - [docs/THREATS_TO_VALIDITY.md](docs/THREATS_TO_VALIDITY.md): what could make the results misleading
 - [docs/labeling_guide.md](docs/labeling_guide.md): label definitions and worked edge cases
+- [docs/PUBLIC_DATASETS.md](docs/PUBLIC_DATASETS.md): public hallucination datasets, licenses and label mapping
+- [docs/colab_finetune_steps.md](docs/colab_finetune_steps.md): fine-tune the verifier on free Colab, step by step
 - [docs/INTERVIEW_NOTES.md](docs/INTERVIEW_NOTES.md): design decisions as questions and answers
 - [docs/PLAN.md](docs/PLAN.md): the roadmap and current status (the original Weeks 1-2 plan is archived in docs/archive/)
 
