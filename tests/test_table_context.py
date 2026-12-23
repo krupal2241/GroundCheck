@@ -237,6 +237,18 @@ def test_flags_are_off_by_default_validated_and_visible_in_the_description(corpu
     assert committed.variants["hybrid-numbers"].table_context
     assert committed.variants["bm25-numbers"].diagnostic
     # The A/B variants reuse hybrid's dense index (same embedder, no headers).
-    for name in ("hybrid-aliases", "hybrid-tablectx", "hybrid-numbers"):
+    for name in ("hybrid-aliases", "hybrid-captions", "hybrid-numbers"):
         v = committed.variants[name]
         assert (v.embedder, v.headers) == ("bge-small", False)
+
+
+def test_queued_mac_variants_exist_and_defaults_are_unchanged():
+    """The two runs queued in docs/DESIGN.md ("Needs verification on a Mac")."""
+    config = load_retrieval_config()
+    assert config.default == "hybrid"
+    aliases, captions = config.variants["hybrid-aliases"], config.variants["hybrid-captions"]
+    assert (aliases.number_aliases, aliases.table_context) == (True, False)
+    assert (captions.number_aliases, captions.table_context) == (False, True)
+    assert aliases.bm25 and captions.bm25 and not aliases.diagnostic and not captions.diagnostic
+    plain = config.variants["hybrid"]
+    assert not (plain.number_aliases or plain.table_context)

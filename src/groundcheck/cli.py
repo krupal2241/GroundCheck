@@ -308,10 +308,20 @@ def cmd_eval_retrieval(args: argparse.Namespace) -> int:
         print("Nothing to evaluate yet: fill in questions and gold_evidence first.")
         return 1
 
+    _check_cooldown(args)
     config = _retrieval_config(args)
     if args.compare and args.variant:
         raise ConfigError("--compare runs every configured variant; drop --variant")
+    if args.variants and not args.compare:
+        raise ConfigError("--variants goes with --compare (a comparison of just those variants)")
     names = list(config.variants) if args.compare else [config.get(args.variant)[0]]
+    if args.variants:
+        unknown = [v for v in args.variants if v not in config.variants]
+        if unknown:
+            raise ConfigError(
+                f"unknown variant(s) {', '.join(unknown)}; choose from {', '.join(config.variants)}"
+            )
+        names = list(dict.fromkeys(args.variants))
     tickers = sorted(corpora)
     # Open every retriever first, so a missing index fails before any evaluation.
     # Models are shared between variants that use the same one.
@@ -335,7 +345,9 @@ def cmd_eval_retrieval(args: argparse.Namespace) -> int:
         )
 
     reports = {}
-    for name, retriever in retrievers.items():
+    for number, (name, retriever) in enumerate(retrievers.items()):
+        if args.cooldown_seconds > 0 and number > 0:
+            time.sleep(args.cooldown_seconds)  # outside every timing: the warm-up follows
         for ticker in tickers:  # warm-up, untimed: first-call overhead (e.g. MPS kernels)
             retriever.search(ticker, "warm-up query", max(ks))
 
@@ -1179,6 +1191,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="run every variant in the retrieval config and print one comparison table "
         "(also written to <results-dir>/compare.json and compare.md)",
     )
+    evaluation.add_argument(
+        "--variants",
+        nargs="+",
+        metavar="NAME",
+        default=None,
+        help="with --compare: only these variants (default: every variant in the config)",
+    )
+    add_cooldown_option(evaluation, "between variants")
     evaluation.add_argument(
         "--check",
         action="store_true",

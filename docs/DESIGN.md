@@ -2087,7 +2087,8 @@ Nothing below could be checked without real models, which were deliberately not 
    which changes the chunks files and makes every dense index stale. Not done here.
    `groundcheck chunk --table-captions`, then `groundcheck eval-retrieval --variant
    bm25-numbers` (needs no index) against `--variant bm25`; if it helps, rebuild the
-   dense index (`groundcheck index --variant hybrid`, heavy) and compare `hybrid-tablectx`.
+   dense index (`groundcheck index --variant hybrid`, heavy) and compare `hybrid-captions`
+   (renamed from `hybrid-tablectx`; see item 15 for the exact commands).
    Check a few captions by eye first: the "nearest preceding line" may be a footnote.
 9. **Number aliases on questions that contain amounts.** None of the 30 retrieval
    questions has one, so the flag is untested on real retrieval. Add a few such
@@ -2112,4 +2113,25 @@ Nothing below could be checked without real models, which were deliberately not 
     rejected claim: confirm each is a genuine abstention and none is a filing fact. Check
     that the claims already in `data/labels/labels.jsonl` are listed as skipped, not
     changed. The 30 new questions (`candidate_questions_2.yaml`) have not been generated.
+15. **Retrieval flag runs (queued, not run).** `hybrid-aliases` (numeric aliases in the
+    BM25 query) and `hybrid-captions` (table captions in the BM25 text) are in
+    `config/retrieval.yaml`; the defaults are unchanged. Run them on the Mac, one step at a
+    time, with a cooldown (the Air is fanless; `--cooldown-seconds` pauses between
+    variants and is not counted in latency). Aliases need no rebuild:
 
+    ```
+    groundcheck eval-retrieval --compare --variants hybrid hybrid-aliases bm25 bm25-numbers --cooldown-seconds 30
+    ```
+
+    Captions change the chunk files, so every dense index goes stale. Do this last, then
+    re-run `hybrid` in the same comparison so both sides use the same chunks:
+
+    ```
+    groundcheck chunk --table-captions
+    groundcheck index --variant hybrid --cooldown-seconds 30
+    groundcheck eval-retrieval --compare --variants hybrid hybrid-aliases hybrid-captions hybrid-numbers --cooldown-seconds 30
+    ```
+
+    Check a few captions by eye first (item 8). Only change `default:` if a flag beats
+    `hybrid` on recall@5 by a margin larger than the noise of 30 questions (a few
+    questions), and none of the 30 questions has an amount in it (item 9).

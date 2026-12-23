@@ -259,6 +259,20 @@ def test_index_all_variants_and_compare(capsys, tmp_path):
     assert main([*args, "--compare", "--variant", "bm25"]) == 2
     assert "drop --variant" in capsys.readouterr().err
 
+    # --variants: a comparison of just the listed variants (with a cooldown between them)
+    subset = tmp_path / "subset"
+    assert main([*args, "--compare", "--variants", "hybrid", "bm25", "--results-dir", str(subset),
+                 "--cooldown-seconds", "0.01"]) == 0  # fmt: skip
+    assert sorted(p.name for p in subset.glob("retrieval_*.json")) == [
+        "retrieval_bm25.json",
+        "retrieval_hybrid.json",
+    ]
+    capsys.readouterr()
+    assert main([*args, "--compare", "--variants", "hybrid", "nope"]) == 2
+    assert "unknown variant(s) nope" in capsys.readouterr().err
+    assert main([*args, "--variants", "hybrid"]) == 2
+    assert "goes with --compare" in capsys.readouterr().err
+
 
 def test_eval_retrieval_refuses_a_missing_variant_index(capsys, tmp_path):
     test_chunk_command(capsys, tmp_path)
