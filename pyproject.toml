@@ -75,6 +75,16 @@ demo = [
     "gradio>=4.44",
 ]
 
+# Use GroundCheck on your own documents: PDF loading (pypdf) and the local API
+# (`groundcheck serve`: FastAPI + uvicorn, python-multipart for file uploads). The
+# Gradio app tab needs [demo] as well; the real models need [embed] and [verifiers].
+app = [
+    "fastapi>=0.110",
+    "pypdf>=4.0",
+    "python-multipart>=0.0.9",
+    "uvicorn>=0.29",
+]
+
 [project.scripts]
 groundcheck = "groundcheck.cli:main"
 

@@ -6,6 +6,8 @@
     minicheck  lytang/MiniCheck-DeBERTa-v3-Large    ([verifiers] extra)
     hhem       vectara/hallucination_evaluation_model ([verifiers] extra)
     finetuned  a model trained by scripts/train_verifier.py, from a local path
+    cascade    numeric rules, then a fast checker, then the LLM judge; `uncertain` otherwise
+               (stages and thresholds in config/verify.yaml)
 
 The prompted verifier's provider is built by `llm.factory.make_provider`, so the
 paid-call guard applies to it as to everything else.
@@ -19,7 +21,7 @@ from groundcheck.config import LLMConfig, load_llm_config
 from groundcheck.llm.base import LLMRequest
 from groundcheck.verify.base import Verifier, VerifierError
 
-VERIFIER_NAMES = ("fake", "numeric", "prompted", "minicheck", "hhem", "finetuned")
+VERIFIER_NAMES = ("fake", "numeric", "prompted", "minicheck", "hhem", "finetuned", "cascade")
 
 
 @dataclass
@@ -36,6 +38,7 @@ class VerifierOptions:
     finetuned_path: Path | None = None
     device: str | None = None  # cpu, mps or cuda; default: auto
     threshold: float = 0.5  # binary verifiers: P(supported) needed for "supported"
+    verify_config: Path | None = None  # cascade: default config/verify.yaml
 
 
 def fake_verdict_responder(request: LLMRequest) -> str:
@@ -87,4 +90,10 @@ def make_verifier(name: str, options: VerifierOptions | None = None) -> Verifier
         from groundcheck.verify.finetuned import FineTunedVerifier
 
         return FineTunedVerifier(options.finetuned_path, options.device)
+    if name == "cascade":
+        from groundcheck.verify.cascade import build_cascade, load_cascade_config
+
+        return build_cascade(
+            load_cascade_config(options.verify_config), lambda n: make_verifier(n, options)
+        )
     raise VerifierError(f"unknown verifier {name!r}; choose from {', '.join(VERIFIER_NAMES)}")

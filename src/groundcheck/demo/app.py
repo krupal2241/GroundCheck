@@ -33,6 +33,7 @@ LABEL_COLORS = {
     "supported": "#1a7f37",
     "contradicted": "#cf222e",
     "unsupported": "#9a6700",
+    "uncertain": "#6e7781",
 }
 
 
@@ -133,7 +134,14 @@ def render_html(result: DemoResult) -> str:
     return "\n".join(parts)
 
 
-def build_app(pipeline: DemoPipeline, tickers: list[str], verifiers: list[str]) -> Any:
+def build_app(
+    pipeline: DemoPipeline,
+    tickers: list[str],
+    verifiers: list[str],
+    check_engine: Any = None,
+    check_verifiers: list[str] | None = None,
+) -> Any:
+    """The Gradio app. With `check_engine` it gets a second tab, "Check any document"."""
     try:
         import gradio as gr
     except ImportError as exc:
@@ -145,7 +153,22 @@ def build_app(pipeline: DemoPipeline, tickers: list[str], verifiers: list[str]) 
         except Exception as exc:  # shown in the page instead of a stack trace
             return f"<p style='color:#cf222e'><b>Error:</b> {html.escape(str(exc))}</p>"
 
-    with gr.Blocks(title="GroundCheck demo") as app:
+    def check_any(file_path, question, answer, verifier, correct):
+        from groundcheck.demo import check_tab
+
+        try:
+            result = check_tab.run_check(
+                check_engine, file_path, question, answer, verifier, correct
+            )
+        except Exception as exc:  # shown in the page instead of a stack trace
+            return f"<p style='color:#cf222e'><b>Error:</b> {html.escape(str(exc))}</p>", "", ""
+        return (
+            check_tab.render_table(result),
+            check_tab.render_answer(result),
+            check_tab.render_passages(result),
+        )
+
+    def ask_tab() -> None:
         gr.Markdown(
             "# GroundCheck\nAsk about a company's 10-K. The local model answers from the "
             "retrieved passages; each claim is then checked by the chosen verifier."
@@ -158,4 +181,40 @@ def build_app(pipeline: DemoPipeline, tickers: list[str], verifiers: list[str]) 
         output = gr.HTML()
         button.click(answer, inputs=[question, ticker, verifier], outputs=output)
         question.submit(answer, inputs=[question, ticker, verifier], outputs=output)
+
+    def check_tab_ui() -> None:
+        choices = check_verifiers or ["cascade"]
+        gr.Markdown(
+            "Check a chatbot's answer against **your own document** (txt, md, html or pdf). "
+            "Nothing leaves this machine."
+        )
+        document = gr.File(label="Document", type="filepath")
+        question = gr.Textbox(label="Question that was asked")
+        answer_box = gr.Textbox(label="Chatbot's answer", lines=6)
+        with gr.Row():
+            verifier = gr.Dropdown(choices=choices, value=choices[0], label="Verifier")
+            correct = gr.Dropdown(
+                choices=["none", "remove", "rewrite"], value="none", label="Corrected answer"
+            )
+        button = gr.Button("Check", variant="primary")
+        table = gr.HTML()
+        gr.Markdown("**Answer, highlighted by verdict**")
+        highlighted = gr.HTML()
+        gr.Markdown("**Passages searched for each claim**")
+        passages = gr.HTML()
+        button.click(
+            check_any,
+            inputs=[document, question, answer_box, verifier, correct],
+            outputs=[table, highlighted, passages],
+        )
+
+    with gr.Blocks(title="GroundCheck demo") as app:
+        if check_engine is None:
+            ask_tab()
+        else:
+            with gr.Tabs():
+                with gr.Tab("Ask a 10-K"):
+                    ask_tab()
+                with gr.Tab("Check any document"):
+                    check_tab_ui()
     return app

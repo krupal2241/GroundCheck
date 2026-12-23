@@ -42,25 +42,43 @@ the idea.
 
 ## Current status (update this when work lands)
 
-- Built and tested (621 tests, CI): EDGAR download; parsing of Items 1, 1A, 7, 8 including
+- Built and tested (687 tests, CI): EDGAR download; parsing of Items 1, 1A, 7, 8 including
   cross-reference recovery for JPM and XOM; chunking; per-company FAISS indexes; retrieval
   variants (default hybrid dense plus BM25 with RRF); local LLM layer; generation in three
   modes (rag, no-context, wrong-context); claim splitter with validator; labeling CLI;
   verifiers (numeric rules, prompted LLM, MiniCheck, HHEM, fine-tuned DeBERTa code);
   evaluation harness, error report, report generator, training-data builder, Gradio demo,
   one-command pipeline, doctor.
+- Built on branch `product-layer`, tested on fakes only, **not yet measured and not yet
+  run on real models**: the abstention-claim fix and `refilter-candidates`; 30 more
+  AI-drafted questions (`data/questions/candidate_questions_2.yaml`, generation not run);
+  the cascade verifier with the `uncertain` label, coverage and selective accuracy in
+  `eval-verifiers`, and `calibrate-cascade` (thresholds in `config/verify.yaml` are
+  provisional and uncalibrated); any-document ingestion (txt, md, html, pdf) with an
+  in-memory index; the `check` service, `groundcheck check`, `groundcheck serve` (local
+  API) and a "Check any document" tab in the Gradio app; corrected answers (remove,
+  rewrite with re-check and fallback); the `[app]` extra and its doctor check.
 - Candidate generation has been run: about 243 unlabeled claims over six companies. It
   is short on yes_no and unanswerable claims (those question types yield few claims) and on
-  wrong-context claims.
+  wrong-context claims. The 30 new questions are meant to fix the yes_no/unanswerable gap;
+  they have not been generated.
 - Labeling has just started. Confirmed labels: a handful (target below).
+- Next for the human: run `groundcheck refilter-candidates --dry-run`, read it, then run
+  it for real; generate candidates for the new question file; label 40, then run
+  `eval-verifiers` and `error-report`; then `calibrate-cascade` once there are at least 30
+  (better 100) labels.
 - NOT done: any measured verifier accuracy; retraining the fine-tuned model on the new
-  JPM + BRK-B split; the cascade and "uncertain" label; any-document upload; corrected
-  answers; check API; browser extension; tests on public datasets.
-- Known issues: (1) abstention-style claims such as "the output is not available" still
-  pass the claim filter and show up on the labeling screen; (2) the numeric verifier cannot
-  tell "percent" from "percentage points"; (3) HHEM input truncation is not counted;
-  (4) table and multi-step retrieval recall is weak (about 0.33 for tables at R@5);
-  (5) items listed under "Needs verification on a Mac" in docs/DESIGN.md.
+  JPM + BRK-B split; calibrated cascade thresholds; browser extension; tests on public
+  datasets; everything listed under "Needs verification on a Mac" (docs/DESIGN.md, items
+  10 to 14 are new).
+- Known issues: (1) the numeric verifier cannot tell "percent" from "percentage points";
+  (2) HHEM input truncation is not counted; (3) table and multi-step retrieval recall is
+  weak (about 0.33 for tables at R@5); (4) the abstention filter is deliberately
+  conservative: a bare "X is not available." is rejected, a phrase that continues
+  ("... for 2019") is kept; read `refilter-candidates --dry-run` before trusting it;
+  (5) the answer-sentence highlighting maps paraphrased claims to sentences by word
+  overlap and can be wrong; (6) items listed under "Needs verification on a Mac" in
+  docs/DESIGN.md.
 
 ## Labeling policy
 
@@ -99,23 +117,23 @@ for the cheap path on the Mac; clear reporting of p50/p95 latency per verifier.
 ## Phases
 
 - [x] **Phase 0: Foundation.** Pipeline, labeling tools, verifiers, evaluation, demo.
-- [ ] **Phase 1: Gold set and first measurement.** Human labels 40, then 100. Claude Code
-      first fixes the abstention-claim filter (known issue 1) and, if needed, drafts more
-      yes_no/unanswerable questions for more claims. Run `eval-verifiers` and `error-report`.
+- [ ] **Phase 1: Gold set and first measurement.** Human labels 40, then 100. (Built: the
+      abstention-claim filter fix, `refilter-candidates` and 30 more drafted questions;
+      the human still has to run them.) Run `eval-verifiers` and `error-report`.
       Done when: 100 confirmed labels exported, per-verifier accuracy and per-class recall
       measured, results reviewed together.
-- [ ] **Phase 2: Cascade and "uncertain".** Add a cascade verifier (rules, fast checker,
+- [ ] **Phase 2: Cascade and "uncertain" (built, not yet measured).** Add a cascade verifier (rules, fast checker,
       LLM judge) with a confidence score and calibrated thresholds; evaluate accuracy and
       latency against each single verifier. Skeleton can be built before labels finish;
       thresholds need labels.
-- [ ] **Phase 3: Any-document ingestion.** Generic loader for PDF (free library such as
+- [ ] **Phase 3: Any-document ingestion (built, not yet measured).** Generic loader for PDF (free library such as
       pypdf or PyMuPDF), txt and markdown; section-free chunking; in-memory index; keep the
       10-K path unchanged. Add tests with small fixtures.
-- [ ] **Phase 4: Check service and app.** A `check` function and CLI taking (document,
+- [ ] **Phase 4: Check service and app (built, not yet measured).** A `check` function and CLI taking (document,
       question, answer); a local API (FastAPI, new optional extra) and an upload-and-paste
       web app showing the per-claim verdict table, highlighted evidence quotes and searched
       passages. Existing Gradio demo may be extended instead of replaced.
-- [ ] **Phase 5: Corrected answers.** Remove/rewrite from supported evidence, then
+- [ ] **Phase 5: Corrected answers (built, not yet measured).** Remove/rewrite from supported evidence, then
       re-verify; report how often the rewrite itself fails verification.
 - [ ] **Phase 6: Evaluation beyond the gold set.** (a) 10-K gold set results for every
       verifier and the cascade; (b) public hallucination datasets (for example RAGTruth,
@@ -162,3 +180,25 @@ decides what to fix (retrieval, claim splitting, thresholds, training data, casc
 - Earlier decisions (companies, pinned filings, chunk sizes, default hybrid retrieval,
   llama3.2:3b, rounding rule, training split) are recorded in docs/DESIGN.md and
   docs/archive/PLAN_weeks1-2.md.
+- 2026-12-23 (product-layer): The abstention filter rejects a sentence that ENDS in "is not
+  available / not disclosed / not reported ..." (optionally "in the filing/passages") and
+  keeps phrases that continue ("not available for 2019", "not available for public
+  trading"); "unknown/unclear" count only with a source reference; "did not report" stays a
+  claim. Chosen to be conservative: a wrongly dropped filing fact is worse than a
+  fragment on the labeling screen.
+- 2026-12-23 (product-layer): `refilter-candidates` removes failing claims from a
+  candidate's `claims` and records them in `claim_filter.rejections`, never touching a
+  claim that has a label record and never changing claim IDs.
+- 2026-12-23 (product-layer): `uncertain` is a verifier verdict only, never a gold label.
+  It counts as wrong in plain and binary accuracy and is reported with coverage and
+  selective accuracy. Cascade thresholds ship as provisional; `calibrate-cascade` refuses
+  fewer than 30 labels without `--force` and writes only with `--write`.
+- 2026-12-23 (product-layer): Ingested documents reuse the 10-K chunker and the retrieval
+  variants in memory (default hybrid, reranker off), with top_k 8 instead of 5. The API
+  binds to 127.0.0.1 only, has no authentication, and handles one check at a time.
+- 2026-12-23 (product-layer): A rewritten answer is shown only if it passes the same
+  verifier; otherwise the corrected answer falls back to removing the unsupported claims.
+- 2026-12-23 (product-layer): The Hypothesis tolerance in
+  `test_aliases_are_the_same_amount_in_other_units` was loosened from 1e-9 to 1e-8 (an alias
+  is rounded to three decimals); no behavior change in `finnum`.
+

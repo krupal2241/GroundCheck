@@ -1,0 +1,199 @@
+# Candidate-generation questions, set 2 (30 questions, ids <TICKER>-H01 .. H30).
+#
+# AI-drafted by Claude at the project owner's request using only data/parsed/<TICKER>.txt.
+# Focus: yes_no and unanswerable questions (the types that gave too few claims), plus a few
+# table and temporal ones. Every `unanswerable` question was checked against the parsed
+# filing (what was searched is in its notes). XOM-H19 is deliberately answerable: an earlier
+# candidate said the Permian figure was "not available" although the filing has it.
+#
+# Use: python scripts/generate_candidates.py --questions data/questions/candidate_questions_2.yaml
+# Existing candidates are never overwritten: generation skips candidate ids that already exist.
+# Same schema as candidate_questions.yaml.
+
+version: 1
+questions:
+- id: AAPL-H01
+  ticker: AAPL
+  qtype: yes_no
+  question: Did Apple raise its quarterly dividend per share during fiscal 2025?
+  notes: 'AI-drafted. MD&A: ''raised its quarterly dividend from $0.25 to $0.26 per share beginning in
+    May 2025.'' Answer: yes.'
+- id: AAPL-H02
+  ticker: AAPL
+  qtype: yes_no
+  question: Did Apple announce a new share repurchase program during fiscal 2025?
+  notes: 'AI-drafted. MD&A: ''In May 2025, the Company announced a new share repurchase program of up
+    to $100 billion.'' Answer: yes.'
+- id: AAPL-H03
+  ticker: AAPL
+  qtype: unanswerable
+  question: How many Apple Vision Pro units did Apple sell in fiscal 2025?
+  notes: 'AI-drafted. Checked data/parsed/AAPL.txt: ''Vision Pro'' occurs once (product description);
+    no unit sales figures for any product appear (the only ''units'' hits are RSU counts). Answer: not
+    in the filing.'
+- id: AAPL-H04
+  ticker: AAPL
+  qtype: temporal
+  question: Did Apple's Services gross margin percentage increase or decrease in fiscal 2025 compared
+    with fiscal 2024?
+  notes: 'AI-drafted. MD&A Gross Margin: ''Services gross margin percentage increased during 2025 compared
+    to 2024 primarily due to a different mix of services, partially offset by higher costs.'' Answer:
+    increased.'
+- id: AAPL-H05
+  ticker: AAPL
+  qtype: unanswerable
+  question: How many dollars did Google pay Apple in fiscal 2025 for search placement on Apple devices?
+  notes: 'AI-drafted. Checked data/parsed/AAPL.txt: Google appears 5 times (licensing arrangements and
+    antitrust remedies), never with a dollar amount. Answer: not in the filing.'
+- id: MSFT-H06
+  ticker: MSFT
+  qtype: yes_no
+  question: Does Microsoft still report Microsoft 365 Consumer subscribers as a metric in its fiscal 2026
+    10-K?
+  notes: 'AI-drafted. MD&A: ''Microsoft 365 Consumer subscribers was removed as a metric'' as part of
+    fiscal 2026 metric updates. Answer: no.'
+- id: MSFT-H07
+  ticker: MSFT
+  qtype: yes_no
+  question: Did Microsoft extend its partnership with OpenAI during fiscal 2026?
+  notes: 'AI-drafted. Item 1A: ''In October 2025 and April 2026, we extended this partnership.'' Answer:
+    yes.'
+- id: MSFT-H08
+  ticker: MSFT
+  qtype: table
+  question: What were Microsoft's cash dividends declared per common share in fiscal 2026 compared with
+    fiscal 2025?
+  notes: 'AI-drafted. Item 8 stockholders'' equity statement: ''Cash dividends declared per common share
+    | $3.64 | $3.32 | $3.00'' (2026, 2025, 2024). Answer: $3.64 vs $3.32.'
+- id: MSFT-H09
+  ticker: MSFT
+  qtype: temporal
+  question: Did Microsoft's declared dividend per share rise in each of the last three fiscal years?
+  notes: 'AI-drafted. Same table: $3.00 (2024), $3.32 (2025), $3.64 (2026). Answer: yes, it rose each
+    year.'
+- id: MSFT-H10
+  ticker: MSFT
+  qtype: unanswerable
+  question: How many subscribers does Microsoft's Xbox Game Pass have?
+  notes: 'AI-drafted. Checked data/parsed/MSFT.txt: ''Game Pass'' occurs 6 times (descriptions, revenue
+    growth drivers), never with a subscriber or member count. Answer: not in the filing.'
+- id: AMZN-H11
+  ticker: AMZN
+  qtype: yes_no
+  question: Did Amazon repurchase any of its common stock in 2025?
+  notes: 'AI-drafted. Item 8 stockholders'' equity note: ''There were no repurchases of our common stock
+    in 2023, 2024, or 2025.'' Answer: no.'
+- id: AMZN-H12
+  ticker: AMZN
+  qtype: yes_no
+  question: Did Amazon invest in convertible notes from Anthropic in 2025?
+  notes: 'AI-drafted. MD&A liquidity: investments ''in convertible notes from Anthropic, PBC, including
+    $2.7 billion we invested in 2025.'' Answer: yes.'
+- id: AMZN-H13
+  ticker: AMZN
+  qtype: yes_no
+  question: Did Amazon still have share repurchase authorization remaining at the end of 2025?
+  notes: 'AI-drafted. ''As of December 31, 2025, we have $6.1 billion remaining under the repurchase program.''
+    Answer: yes, $6.1 billion.'
+- id: AMZN-H14
+  ticker: AMZN
+  qtype: unanswerable
+  question: How many satellites has Amazon Leo launched into orbit?
+  notes: 'AI-drafted. Checked data/parsed/AMZN.txt: ''Leo'' occurs once (about $1 billion higher Amazon
+    Leo costs in 2026 guidance); ''satellites'' occurs once in a competition risk sentence. No satellite
+    count. Answer: not in the filing.'
+- id: AMZN-H15
+  ticker: AMZN
+  qtype: unanswerable
+  question: How many third-party sellers sold on Amazon's stores in 2025?
+  notes: 'AI-drafted. Checked data/parsed/AMZN.txt: no count of sellers appears (''sellers'' only in risk-factor
+    and restricted-cash text). Answer: not in the filing.'
+- id: XOM-H16
+  ticker: XOM
+  qtype: yes_no
+  question: Does ExxonMobil expect to repurchase shares in 2026?
+  notes: 'AI-drafted. Item 5 footnote: ''expects share repurchases of $20 billion in 2026, assuming reasonable
+    market conditions.'' Answer: yes, $20 billion.'
+- id: XOM-H17
+  ticker: XOM
+  qtype: yes_no
+  question: Was mechanical completion of Train 1 of the Golden Pass LNG project achieved in 2025?
+  notes: 'AI-drafted. Item 1: ''mechanical completion of Train 1 in late 2025''; MD&A: first LNG expected
+    in Q1 2026. Answer: yes.'
+- id: XOM-H18
+  ticker: XOM
+  qtype: temporal
+  question: How did ExxonMobil's number of regular employees change from 2023 to 2025?
+  notes: 'AI-drafted. Item 1: ''The number of regular employees was 58 thousand, 61 thousand, and 62 thousand
+    at years ended 2025, 2024, and 2023.'' Answer: fell from 62 to 58 thousand.'
+- id: XOM-H19
+  ticker: XOM
+  qtype: temporal
+  question: How did ExxonMobil's Permian production in 2025 compare with the previous year?
+  notes: 'AI-drafted. MD&A Permian: ''Total production volumes averaged a record 1.6 Moebd in 2025, approximately
+    0.4 Moebd higher than the previous year.'' Answer is IN the filing (the earlier abstention ''not available''
+    for this was wrong).'
+- id: XOM-H20
+  ticker: XOM
+  qtype: unanswerable
+  question: What is the total capital cost of the Golden Pass LNG project?
+  notes: 'AI-drafted. Checked data/parsed/XOM.txt: ''Golden Pass'' occurs 4 times (progress, first LNG
+    timing, 30% affiliate ownership lines); no project cost. Answer: not in the filing.'
+- id: JNJ-H21
+  ticker: JNJ
+  qtype: yes_no
+  question: Did Johnson & Johnson acquire Intra-Cellular Therapies in 2025?
+  notes: 'AI-drafted. Product table footnote: ''(3) Acquired with Intra-Cellular Therapies on April 2,
+    2025''; cash-flow text names the Intra-Cellular (CAPLYTA) acquisition. Answer: yes.'
+- id: JNJ-H22
+  ticker: JNJ
+  qtype: yes_no
+  question: Did acquisitions and divestitures add to J&J's worldwide sales growth in 2025?
+  notes: 'AI-drafted. MD&A: ''a positive impact of 1.1% in 2025, primarily related to CAPLYTA and Shockwave.''
+    Answer: yes.'
+- id: JNJ-H23
+  ticker: JNJ
+  qtype: table
+  question: What were J&J's sales by U.S. companies in 2025 and 2024?
+  notes: 'AI-drafted. MD&A: ''Sales by U.S. companies were $53.8 billion in 2025 and $50.3 billion in
+    2024.'' Answer: $53.8B vs $50.3B.'
+- id: JNJ-H24
+  ticker: JNJ
+  qtype: temporal
+  question: Did the growth rate of J&J's U.S. sales slow down in 2025 compared with 2024?
+  notes: 'AI-drafted. MD&A: increases of 6.9% in 2025 and 8.3% in 2024. Answer: yes, slowed.'
+- id: JNJ-H25
+  ticker: JNJ
+  qtype: unanswerable
+  question: What were Johnson & Johnson's sales in India in 2025?
+  notes: 'AI-drafted. Checked data/parsed/JNJ.txt: ''India'' occurs once, in a talc litigation sentence;
+    sales are reported only by U.S. and international regions. Answer: not in the filing.'
+- id: WMT-H26
+  ticker: WMT
+  qtype: yes_no
+  question: Does Walmart operate stores in 19 countries?
+  notes: 'AI-drafted. Item 1: ''visit more than 10,900 stores in 19 countries and through our numerous
+    eCommerce websites''. Answer: yes.'
+- id: WMT-H27
+  ticker: WMT
+  qtype: yes_no
+  question: Does the Walmart+ membership include unlimited delivery from store?
+  notes: 'AI-drafted. Item 1: ''Our Walmart+ membership offering provides ... unlimited free shipping
+    ... unlimited delivery from store, fuel discounts''. Answer: yes.'
+- id: WMT-H28
+  ticker: WMT
+  qtype: table
+  question: How many Supercenters did Walmart U.S. operate according to its retail unit table?
+  notes: 'AI-drafted. Item 2 properties table: ''Walmart U.S. Supercenters | 3,566''. Answer: 3,566.'
+- id: WMT-H29
+  ticker: WMT
+  qtype: unanswerable
+  question: What was the average hourly wage of Walmart's U.S. associates?
+  notes: 'AI-drafted. Checked data/parsed/WMT.txt: wages are mentioned only qualitatively (''competitive
+    wages''); 92% of U.S. associates are hourly but no pay rate appears (''per hour'', ''an hour'', ''minimum
+    wage'' have 0 hits). Answer: not in the filing.'
+- id: WMT-H30
+  ticker: WMT
+  qtype: unanswerable
+  question: How many customers used Walmart's Sparky shopping assistant?
+  notes: 'AI-drafted. Checked data/parsed/WMT.txt: ''Sparky'' occurs 0 times. Answer: not in the filing.'

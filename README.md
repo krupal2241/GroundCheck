@@ -224,6 +224,39 @@ groundcheck pipeline --from export-labels
 
 On 8 GB, the verifiers run one at a time (each is freed before the next loads).
 
+## Use it on your own document
+
+Check a chatbot's answer against any text, Markdown, HTML or PDF file, locally ($0, nothing
+leaves your machine). The first run downloads the models; see the quickstart above for
+Ollama, `[embed]` and `[verifiers]`.
+
+```bash
+pip install -e ".[app]"                 # PDF loading, the local API (and add [demo] for the app)
+
+# try it offline first: fake LLM, fake verifier, no models (checks the plumbing only)
+groundcheck check --dry-run --doc notes.txt --question "What did Acme sell?" \
+    --answer "According to the filing, Acme sold 40 million widgets."
+
+# the real thing
+groundcheck check --doc report.pdf --question "How many widgets did Acme sell?" \
+    --answer "Acme sold 40 million widgets in 2025 and opened a store in Brazil." \
+    --correct remove                    # optional: also print a corrected answer
+groundcheck check --doc report.pdf --question "..." --answer-file answer.txt --json
+
+groundcheck serve                       # local API on http://127.0.0.1:8000
+curl -F file=@report.pdf http://127.0.0.1:8000/documents      # -> {"id": "doc-1a2b3c4d", ...}
+curl -X POST http://127.0.0.1:8000/check -H 'content-type: application/json' \
+    -d '{"document_id": "doc-1a2b3c4d", "question": "...", "answer": "..."}'
+
+groundcheck demo                        # the "Check any document" tab, http://127.0.0.1:7860
+                                        # (the demo also needs a built 10-K index for its first tab)
+```
+
+Each claim is labeled **supported**, **contradicted**, **unsupported** or **uncertain**
+(no stage was sure enough), with the quote and its page or paragraph, and the passages
+that were searched, so a retrieval miss is visible. The cascade's thresholds are
+provisional until they are calibrated on labeled data.
+
 ## How to reproduce
 
 | Step | Command | Output |
@@ -278,7 +311,7 @@ Ollama build can change outputs even at temperature 0.
 - [docs/THREATS_TO_VALIDITY.md](docs/THREATS_TO_VALIDITY.md): what could make the results misleading
 - [docs/labeling_guide.md](docs/labeling_guide.md): label definitions and worked edge cases
 - [docs/INTERVIEW_NOTES.md](docs/INTERVIEW_NOTES.md): design decisions as questions and answers
-- [docs/PLAN.md](docs/PLAN.md): the original two-week plan
+- [docs/PLAN.md](docs/PLAN.md): the roadmap and current status (the original Weeks 1-2 plan is archived in docs/archive/)
 
 ## Repository layout
 

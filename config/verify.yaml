@@ -1,0 +1,27 @@
+# The cascade verifier (src/groundcheck/verify/cascade.py), cheapest stage first:
+#   1. numeric: the rule-based NumericVerifier, only for claims with figures, only when it
+#      is confident (supported or contradicted);
+#   2. fast: a trained checker named below (hhem, minicheck or finetuned);
+#   3. judge: the local prompted LLM, only for claims the earlier stages could not settle;
+#   otherwise the verdict is `uncertain`.
+#
+# EVERY NUMBER BELOW IS PROVISIONAL AND UNCALIBRATED: a first guess, not measured on any
+# gold labels. `groundcheck calibrate-cascade --write` replaces this block once at least
+# 30 confirmed gold labels exist.
+
+provisional: true        # set to false by calibrate-cascade --write
+calibrated_on: null      # number of gold labels the thresholds were searched on
+
+numeric:
+  enabled: true
+  confidence: 0.9        # confidence reported for a numeric-rule verdict (provisional)
+
+fast:
+  verifier: hhem         # hhem | minicheck | finetuned | fake (tests); null skips the stage
+  support_at: 0.8        # P(supported) >= this: supported
+  reject_at: 0.2         # P(supported) <= this: not supported (unsupported; contradicted
+                         # only if the model itself can say it, e.g. finetuned)
+
+judge:
+  verifier: prompted     # the local LLM judge; null skips the stage (then: uncertain)
+  min_confidence: 0.6    # below this the judge's verdict is not accepted: uncertain

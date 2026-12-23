@@ -72,7 +72,8 @@ def fake_gradio(recorder):
             recorder.setdefault("components", []).append((type(self).__name__, kwargs))
 
         def click(self, fn, inputs, outputs):
-            recorder["click"] = fn
+            recorder.setdefault("click", fn)  # the first button is the 10-K tab's
+            recorder.setdefault("clicks", []).append(fn)
 
         def submit(self, fn, inputs, outputs):
             recorder["submit"] = fn
@@ -87,10 +88,12 @@ def fake_gradio(recorder):
         def launch(self, **kwargs):
             recorder["launch"] = kwargs
 
-    for name in ("Markdown", "Dropdown", "Textbox", "Button", "HTML"):
+    for name in ("Markdown", "Dropdown", "Textbox", "Button", "HTML", "File"):
         setattr(gr, name, type(name, (Component,), {}))
     gr.Blocks = type("Blocks", (Context,), {})
     gr.Row = type("Row", (Context,), {})
+    gr.Tabs = type("Tabs", (Context,), {})
+    gr.Tab = type("Tab", (Context,), {})
     return gr
 
 

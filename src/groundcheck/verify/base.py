@@ -24,14 +24,22 @@ measured the same way for all of them.
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from groundcheck.labeling.schema import LABELS, EvidenceSpan, Label
 
+# What a verifier may answer. The gold labels never include `uncertain`: it is the
+# cascade's way of saying "no stage was sure enough", scored separately (coverage and
+# selective accuracy) and counted as not-correct in plain accuracy.
+VerdictLabel = Literal["supported", "contradicted", "unsupported", "uncertain"]
+VERDICT_LABELS: tuple[str, ...] = (*LABELS, "uncertain")
+
 __all__ = [
     "LABELS",
+    "VERDICT_LABELS",
+    "VerdictLabel",
     "BaseVerifier",
     "EvidenceChunk",
     "Label",
@@ -54,7 +62,7 @@ class EvidenceChunk:
 class Verification(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    label: Label
+    label: VerdictLabel
     score: float = Field(ge=0.0, le=1.0)  # P(supported), see module docs
     evidence: EvidenceSpan | None = None
     latency_ms: float = Field(default=0.0, ge=0.0)

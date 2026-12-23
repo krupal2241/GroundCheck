@@ -86,6 +86,7 @@ from groundcheck.training.data import (
     load_training_config,
 )
 from groundcheck.verify.base import VerifierError
+from groundcheck.verify.calibrate import MIN_GOLD
 from groundcheck.verify.costs import DEFAULT_PRICES_PATH, load_prices
 from groundcheck.verify.errors import error_report
 from groundcheck.verify.evaluate import DEFAULT_RESULTS_DIR, evaluate_verifiers, load_gold
@@ -460,6 +461,30 @@ def cmd_label_plan(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_refilter_candidates(args: argparse.Namespace) -> int:
+    from groundcheck.generation.refilter import refilter_dir
+
+    labeled = set(LabelStore(args.labels).records) if args.labels.is_file() else set()
+    report = refilter_dir(args.candidates_dir, labeled, dry_run=args.dry_run)
+    print(
+        f"{report.candidates_seen} candidate(s), {report.claims_seen} claim(s) checked "
+        f"(no LLM call); {len(report.rejected)} claim(s) "
+        f"{'would be ' if args.dry_run else ''}rejected"
+    )
+    for claim_id, text, reasons in report.rejected:
+        print(f"  {claim_id}: {text}\n      -> {'; '.join(reasons)}")
+    if report.skipped_labeled:
+        print(
+            f"{len(report.skipped_labeled)} already-labeled claim(s) fail the validator but "
+            "were NOT touched: " + ", ".join(report.skipped_labeled)
+        )
+    if args.dry_run:
+        print("--dry-run: nothing written.")
+    elif report.files_changed:
+        print("Rewrote: " + ", ".join(str(p) for p in report.files_changed))
+    return 0
+
+
 def cmd_label_stats(args: argparse.Namespace) -> int:
     if args.target < 1:
         raise ConfigError("--target must be at least 1")
@@ -531,6 +556,7 @@ def verifier_options(args: argparse.Namespace) -> VerifierOptions:
         device=args.device,
         threshold=args.threshold,
         finetuned_path=args.finetuned_path,
+        verify_config=getattr(args, "verify_config", None),
     )
 
 
@@ -567,6 +593,93 @@ def cmd_eval_verifiers(args: argparse.Namespace) -> int:
     )
     print(f"Wrote {args.results_dir / 'verifier_eval.json'} and verifier_eval.md")
     print(f"Per-claim predictions: {args.results_dir / 'predictions'}/")
+    return 0
+
+
+def cmd_calibrate_cascade(args: argparse.Namespace) -> int:
+    from groundcheck.verify.calibrate import calibrate, collect_outputs
+    from groundcheck.verify.cascade import (
+        DEFAULT_VERIFY_CONFIG_PATH,
+        CascadeVerifier,
+        config_yaml,
+    )
+
+    gold = load_gold(args.gold)
+    if args.company:
+        gold = [g for g in gold if g.ticker in args.company]
+    if not gold:
+        raise ConfigError("no gold labels to calibrate on")
+    if len(gold) < MIN_GOLD and not args.force:
+        raise ConfigError(
+            f"only {len(gold)} gold label(s); calibrating on fewer than {MIN_GOLD} would fit "
+            "noise. Label more, or pass --force to run anyway."
+        )
+    cascade = make_verifier("cascade", verifier_options(args))
+    assert isinstance(cascade, CascadeVerifier)
+    print(f"Calibrating {cascade.model} on {len(gold)} gold claim(s) (each stage runs once)...")
+    outputs = collect_outputs(cascade, gold, skip_judge=args.skip_judge)
+    result = calibrate(
+        cascade, gold, outputs, args.min_coverage, force=args.force, skip_judge=args.skip_judge
+    )
+    best = result.best
+    selective = "n/a" if best.selective_accuracy is None else f"{best.selective_accuracy:.1%}"
+    print(
+        f"Searched {result.tried} threshold combinations. Best: coverage {best.coverage:.1%}, "
+        f"selective accuracy {selective} on {best.answered} claim(s) with a verdict."
+    )
+    for warning in result.warnings:
+        print(f"WARNING: {warning}")
+    header = (
+        f"# Proposed by `groundcheck calibrate-cascade` on {result.n} gold label(s), minimum "
+        f"coverage {args.min_coverage:.0%}.\n# Measured on the same labels it was fitted on: "
+        "an optimistic estimate."
+    )
+    block = config_yaml(result.config, header)
+    print("\nProposed config/verify.yaml:\n")
+    print(block)
+    if args.write:
+        target = args.verify_config or DEFAULT_VERIFY_CONFIG_PATH
+        target.write_text(block, encoding="utf-8")
+        print(f"Wrote {target}")
+    else:
+        print("(not written; pass --write to save it)")
+    return 0
+
+
+def _engine(args: argparse.Namespace):
+    from groundcheck.check.setup import build_engine
+
+    return build_engine(
+        args.llm_config,
+        args.provider,
+        args.model,
+        args.allow_paid,
+        verifier_options(args),
+        retrieval_variant=getattr(args, "variant", None),
+        dry_run=args.dry_run,
+    )
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    from groundcheck.check.render import render_text
+    from groundcheck.ingest import ingest_file
+
+    if bool(args.answer) == bool(args.answer_file):
+        raise ConfigError("give the answer with exactly one of --answer or --answer-file")
+    answer = args.answer or args.answer_file.read_text(encoding="utf-8")
+    doc = ingest_file(args.doc)
+    engine = _engine(args)
+    result = engine.check(doc, args.question, answer, args.verifier, args.top_k, args.correct)
+    print(result.model_dump_json(indent=2) if args.json else render_text(result))
+    return 0
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    from groundcheck.check.api import create_app, run_server
+
+    app = create_app(_engine(args), default_verifier=args.verifier, top_k=args.top_k)
+    print(f"GroundCheck API on http://{args.host}:{args.port}  (POST /documents, POST /check)")
+    run_server(app, args.host, args.port)
     return 0
 
 
@@ -629,7 +742,18 @@ def cmd_demo(args: argparse.Namespace) -> int:
     pipeline = DemoPipeline(
         provider, retriever.search, retrieval_info, llm_config, lambda n: make_verifier(n, options)
     )
-    app = build_app(pipeline, tickers, verifiers)
+    from groundcheck.check.service import CheckEngine
+
+    check_engine = CheckEngine(
+        provider=provider,
+        llm_config=llm_config,
+        embedder=embedder,
+        verifier_factory=(lambda n: make_verifier("fake" if n == "cascade" else n, options))
+        if args.dry_run
+        else (lambda n: make_verifier(n, options)),
+    )
+    check_verifiers = ["fake"] if args.dry_run else ["cascade", *verifiers]
+    app = build_app(pipeline, tickers, verifiers, check_engine, check_verifiers)
     identity = provider.identity()
     print(
         f"GroundCheck demo: {identity.provider} {identity.model}, retriever {name} "
@@ -810,6 +934,33 @@ def add_verifier_options(parser: argparse.ArgumentParser) -> None:
         default=None,
         help="finetuned: the model directory written by scripts/train_verifier.py",
     )
+    parser.add_argument(
+        "--verify-config",
+        type=Path,
+        default=None,
+        help="cascade: stages and thresholds (default config/verify.yaml)",
+    )
+
+
+def add_check_options(parser: argparse.ArgumentParser) -> None:
+    """Options shared by `check` and `serve`."""
+    parser.add_argument(
+        "--verifier", choices=VERIFIER_NAMES, default="cascade", help="default: cascade"
+    )
+    parser.add_argument("--top-k", type=int, default=8, help="passages searched per claim")
+    parser.add_argument(
+        "--correct",
+        choices=["remove", "rewrite"],
+        default=None,
+        help="also produce a corrected answer",
+    )
+    parser.add_argument("--variant", default=None, help="retrieval variant (default: hybrid)")
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="offline stand-ins (fake LLM, hashing embedder, fake verifier): no Ollama, no models",
+    )
+    add_verifier_options(parser)
 
 
 def add_cooldown_option(parser: argparse.ArgumentParser, where: str) -> None:
@@ -1030,6 +1181,14 @@ def build_parser() -> argparse.ArgumentParser:
     plan.add_argument("--dry-run", action="store_true", help="print the plan, write nothing")
     plan.set_defaults(func=cmd_label_plan)
 
+    refilter = subparsers.add_parser(
+        "refilter-candidates",
+        parents=[label_options],
+        help="re-apply the current claim validator to existing candidates (no LLM call)",
+    )
+    refilter.add_argument("--dry-run", action="store_true", help="print, change nothing")
+    refilter.set_defaults(func=cmd_refilter_candidates)
+
     stats = subparsers.add_parser(
         "label-stats",
         parents=[label_options],
@@ -1095,6 +1254,49 @@ def build_parser() -> argparse.ArgumentParser:
     add_verifier_options(eval_verifiers)
     add_cooldown_option(eval_verifiers, "between verifiers and after every 25 claims")
     eval_verifiers.set_defaults(func=cmd_eval_verifiers)
+
+    calibrate = subparsers.add_parser(
+        "calibrate-cascade",
+        help="search the cascade's thresholds on gold labels (prints a config block)",
+    )
+    calibrate.add_argument("--gold", type=Path, default=DEFAULT_EXPORT_PATH)
+    calibrate.add_argument("--company", nargs="+", metavar="TICKER", help="limit to tickers")
+    calibrate.add_argument(
+        "--min-coverage",
+        type=float,
+        default=0.8,
+        help="the share of claims that must get a verdict (default 0.8)",
+    )
+    calibrate.add_argument(
+        "--skip-judge", action="store_true", help="do not run the LLM judge (keep its threshold)"
+    )
+    calibrate.add_argument(
+        "--force", action="store_true", help=f"run with fewer than {MIN_GOLD} gold labels"
+    )
+    calibrate.add_argument("--write", action="store_true", help="save the block to the config")
+    add_verifier_options(calibrate)
+    calibrate.set_defaults(func=cmd_calibrate_cascade)
+
+    check = subparsers.add_parser(
+        "check",
+        help="check a chatbot answer against your own document (txt, md, html, pdf)",
+    )
+    check.add_argument("--doc", type=Path, required=True, help="the source document")
+    check.add_argument("--question", required=True)
+    check.add_argument("--answer", default=None, help="the chatbot's answer")
+    check.add_argument("--answer-file", type=Path, default=None, help="read the answer from a file")
+    check.add_argument("--json", action="store_true", help="print the full result as JSON")
+    add_check_options(check)
+    check.set_defaults(func=cmd_check)
+
+    serve = subparsers.add_parser(
+        "serve",
+        help="local API (FastAPI, 127.0.0.1 only): POST /documents, POST /check ([app] extra)",
+    )
+    serve.add_argument("--host", default="127.0.0.1", help="refused unless 127.0.0.1/localhost")
+    serve.add_argument("--port", type=int, default=8000)
+    add_check_options(serve)
+    serve.set_defaults(func=cmd_serve)
 
     errors = subparsers.add_parser(
         "error-report",
