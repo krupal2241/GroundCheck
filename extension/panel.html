@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GroundCheck</title>
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <header>
+    <h1>GroundCheck</h1>
+    <span id="server" class="server" role="status">Checking the server…</span>
+    <a id="open-options" href="#" class="small">Settings</a>
+  </header>
+
+  <section id="doc-bar" aria-label="Document">
+    <div id="doc-none" hidden>
+      <p>Choose the document the chatbot should be checked against (.txt, .md, .html, .pdf).</p>
+    </div>
+    <div id="doc-active" hidden>
+      <strong>Document:</strong> <span id="doc-name"></span>
+      <span id="doc-meta" class="small"></span>
+    </div>
+    <div class="row">
+      <label for="file" class="button">Choose file</label>
+      <input id="file" type="file" accept=".txt,.md,.markdown,.html,.htm,.pdf" hidden>
+      <button id="clear-doc" type="button" hidden>Clear</button>
+    </div>
+  </section>
+
+  <section aria-label="What to check">
+    <label for="question">Question (optional)</label>
+    <input id="question" type="text" placeholder="What did you ask the chatbot?">
+    <label for="answer">Answer to check</label>
+    <textarea id="answer" rows="5" placeholder="Select the chatbot's answer on the page, then click “Use selection”."></textarea>
+    <div class="row">
+      <button id="use-selection" type="button">Use selection</button>
+      <button id="check" type="button" class="primary">Check</button>
+      <button id="stop" type="button" hidden>Stop</button>
+    </div>
+    <p class="small">Tip: right-click selected text and choose “Check with GroundCheck”.</p>
+  </section>
+
+  <section id="status" aria-live="polite"></section>
+  <section id="result" hidden></section>
+  <script type="module" src="panel.js"></script>
+</body>
+</html>

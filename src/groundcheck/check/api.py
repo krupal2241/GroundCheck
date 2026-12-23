@@ -40,6 +40,9 @@ LOOPBACK = ("127.0.0.1", "localhost", "::1")
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "[::1]"})
 LOOPBACK_ORIGIN_RE = re.compile(r"^https?://(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?$")
 EXTENSION_ORIGIN_RE = re.compile(r"^chrome-extension://[a-p]{32}$")
+# The browser extension in extension/ has a fixed ID (its manifest carries a public `key`),
+# so `groundcheck serve` can allow exactly that origin without any setup.
+BUNDLED_EXTENSION_ID = "kfkakabppmaoiipgodpkpcbdphipbkmm"
 MAX_QUESTION_CHARS = 4_000
 MAX_ANSWER_CHARS = 40_000
 MULTIPART_SLACK = 1 << 20  # headers and boundaries around a file at the size limit

@@ -756,13 +756,21 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
-    from groundcheck.check.api import create_app, run_server
+    from groundcheck.check.api import (
+        BUNDLED_EXTENSION_ID,
+        create_app,
+        parse_extension_origins,
+        run_server,
+    )
 
+    origins = parse_extension_origins([BUNDLED_EXTENSION_ID, *(args.allow_origin or [])])
     args.log = lambda message: print(f"[groundcheck] {message}", flush=True)
     engine = _engine(args)
     if args.warmup:  # load everything now, so the first real request is fast
         engine.warmup(args.verifier)
-    app = create_app(engine, default_verifier=args.verifier, top_k=args.top_k)
+    app = create_app(
+        engine, default_verifier=args.verifier, top_k=args.top_k, allowed_origins=origins
+    )
     print(f"GroundCheck API on http://{args.host}:{args.port}  (POST /documents, POST /check)")
     if not args.warmup:
         print("Models load on the first request (use --warmup to load them now).")
@@ -1461,6 +1469,14 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="load the verifier, embedder and LLM now with one tiny check (needs Ollama for "
         "the real LLM), so the first real request is not slow",
+    )
+    serve.add_argument(
+        "--allow-origin",
+        action="append",
+        metavar="EXTENSION_ID",
+        help="also accept browser requests from this extension (its 32-letter ID or "
+        "chrome-extension://ID); the bundled extension in extension/ is always accepted. "
+        "Pages and every other origin are refused",
     )
     serve.add_argument(
         "--max-documents",

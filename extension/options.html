@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>GroundCheck settings</title>
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <h1>GroundCheck settings</h1>
+  <p class="small">The extension only talks to the GroundCheck server on this computer (127.0.0.1).</p>
+  <label for="port">Server port</label>
+  <input id="port" type="text" inputmode="numeric" placeholder="8000">
+  <p class="small">Must match <code>groundcheck serve --port</code> (default 8000).</p>
+  <label for="correct">Corrected answer</label>
+  <select id="correct">
+    <option value="">Do not make one</option>
+    <option value="remove">Keep only supported claims (fast)</option>
+    <option value="rewrite">Rewrite with the local model (slower, re-checked)</option>
+  </select>
+  <label for="verifier">Checker</label>
+  <select id="verifier"></select>
+  <div class="row">
+    <button id="save" type="button" class="primary">Save</button>
+    <button id="test" type="button">Test connection</button>
+  </div>
+  <p id="message" role="status"></p>
+  <p class="small">Start the server with: <code id="command">groundcheck serve</code></p>
+  <script type="module" src="options.js"></script>
+</body>
+</html>

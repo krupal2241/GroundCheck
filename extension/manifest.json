@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "GroundCheck side panel",
+  "version": "0.1.0",
+  "description": "Select a chatbot's answer on any page and check it against your document with the GroundCheck server running on this computer. Nothing leaves 127.0.0.1.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAv6CsSK9W8urunIBk62EiNVw+7KNue5dSecDwqo6n9NEO5YCIXhgGTNfY7MWuQc94S+GVxq5zyMj0tQsHFSa6nv6jYqAEAQG4mJqKBeEMDMM+TtZqta9aszd+Ik5lGfo7KcAFQIa34mZd2b3avs6gXgQzI9Pv3ASMRcXSZS9z4OEhodPauc4ql6wH/8/knpG+z75ifYPxh+lAviV2Kgqdub52C7Nt0lbSoGeGHE1iR/qx1xrPShr8KWRMQ10j1aAQdjGrD5+i/hyZOlyIOTKiJSy9651cx0Vk6AoTwHIl8ytdyb89IVIrxBq8wPwpnOm6psTWpIJ6agMlE9zNbiqZ+QIDAQAB",
+  "minimum_chrome_version": "116",
+  "permissions": ["activeTab", "storage", "sidePanel", "contextMenus", "scripting"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_title": "Check the selected text with GroundCheck" },
+  "side_panel": { "default_path": "panel.html" },
+  "options_page": "options.html",
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'; connect-src http://127.0.0.1:*"
+  }
+}
