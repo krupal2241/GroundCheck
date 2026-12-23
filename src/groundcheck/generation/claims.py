@@ -49,7 +49,7 @@ from groundcheck.generation.prompts import ABSTAIN_TEXT, ClaimSplit
 from groundcheck.llm.base import LLMProvider, LLMRequest, LLMResponse
 from groundcheck.llm.structured import StructuredOutputError, generate_structured
 
-VALIDATOR_VERSION = "claims-validator-v2"  # v2: meta claims, abstention regex, opposites
+VALIDATOR_VERSION = "claims-validator-v3"  # v3: "X is not available." abstentions
 MIN_WORDS = 5
 MAX_RETRIES = 3
 NEAR_DUPLICATE_JACCARD = 0.8
@@ -130,6 +130,29 @@ META_RE = re.compile(
     ),
     re.IGNORECASE,
 )
+# "The 2025 output from the Permian Basin is not available." The answer says it does not
+# know; it is not a fact about the company. Only the bare passive form counts: the
+# sentence must END with the unavailable-phrase, optionally followed by a reference to
+# the source ("... in the passages"). "Shares of Class B stock are not available for
+# public trading" and "Results are not available for 2019" go on after the phrase, so
+# they are kept as filing facts. "unknown"/"unclear" alone are NOT treated as
+# abstentions ("The cause of the outage is unknown" can be a filing fact); they count
+# only together with a source reference.
+_UNAVAILABLE = (
+    r"(?:(?:currently |publicly |specifically |explicitly )?not (?:available|disclosed|"
+    r"reported|known|found|listed)|unavailable|undisclosed)"
+)
+_UNKNOWN = r"(?:unknown|unclear|not clear|not known)"
+_SOURCE_REF = (
+    r"(?:in|from|within|by) (?:the |this |these |those )?(?:provided |given |retrieved |"
+    r"above )?(?:passages?|documents?|excerpts?|context|sources?|texts?|snippets?|"
+    r"filings?|10-K|report|information|data)"
+)
+UNAVAILABLE_RE = re.compile(
+    rf"\b(?:is|are|was|were|remains?|remained)\s+(?:{_UNAVAILABLE}"
+    rf"(?:\s+{_SOURCE_REF})?|{_UNKNOWN}\s+{_SOURCE_REF})\s*[.!?]*\s*$",
+    re.IGNORECASE,
+)
 ABSTENTION_SENTENCE_RE = re.compile(r"(?<=[.!?])\s+")
 
 # Words that turn a claim into its opposite. Two claims that differ in one of these are
@@ -197,6 +220,9 @@ class ClaimFilterStats(BaseModel):
     chosen_attempt: int
     per_attempt: list[AttemptStats] = Field(default_factory=list)
     rejections: list[RejectedClaim] = Field(default_factory=list)
+    # Set by `groundcheck refilter-candidates`: the validator version that removed claims
+    # from an already generated candidate afterwards (no LLM call, claim IDs unchanged).
+    refiltered_with: str | None = None
 
 
 def normalize_number(text: str) -> str:
@@ -301,7 +327,7 @@ def validate_claims(claims: list[str], answer: str) -> tuple[list[str], list[Rej
 
 def is_meta(text: str) -> bool:
     """True for a statement about the passages or the model rather than the company."""
-    return META_RE.search(text) is not None
+    return META_RE.search(text) is not None or UNAVAILABLE_RE.search(text.strip()) is not None
 
 
 def is_abstention(answer: str) -> bool:

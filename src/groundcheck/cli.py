@@ -460,6 +460,30 @@ def cmd_label_plan(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_refilter_candidates(args: argparse.Namespace) -> int:
+    from groundcheck.generation.refilter import refilter_dir
+
+    labeled = set(LabelStore(args.labels).records) if args.labels.is_file() else set()
+    report = refilter_dir(args.candidates_dir, labeled, dry_run=args.dry_run)
+    print(
+        f"{report.candidates_seen} candidate(s), {report.claims_seen} claim(s) checked "
+        f"(no LLM call); {len(report.rejected)} claim(s) "
+        f"{'would be ' if args.dry_run else ''}rejected"
+    )
+    for claim_id, text, reasons in report.rejected:
+        print(f"  {claim_id}: {text}\n      -> {'; '.join(reasons)}")
+    if report.skipped_labeled:
+        print(
+            f"{len(report.skipped_labeled)} already-labeled claim(s) fail the validator but "
+            "were NOT touched: " + ", ".join(report.skipped_labeled)
+        )
+    if args.dry_run:
+        print("--dry-run: nothing written.")
+    elif report.files_changed:
+        print("Rewrote: " + ", ".join(str(p) for p in report.files_changed))
+    return 0
+
+
 def cmd_label_stats(args: argparse.Namespace) -> int:
     if args.target < 1:
         raise ConfigError("--target must be at least 1")
@@ -1029,6 +1053,14 @@ def build_parser() -> argparse.ArgumentParser:
     plan.add_argument("--out", type=Path, default=DEFAULT_PLAN_PATH)
     plan.add_argument("--dry-run", action="store_true", help="print the plan, write nothing")
     plan.set_defaults(func=cmd_label_plan)
+
+    refilter = subparsers.add_parser(
+        "refilter-candidates",
+        parents=[label_options],
+        help="re-apply the current claim validator to existing candidates (no LLM call)",
+    )
+    refilter.add_argument("--dry-run", action="store_true", help="print, change nothing")
+    refilter.set_defaults(func=cmd_refilter_candidates)
 
     stats = subparsers.add_parser(
         "label-stats",
