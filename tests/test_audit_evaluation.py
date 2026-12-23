@@ -259,7 +259,7 @@ def test_minicheck_and_finetuned_count_through_their_tokenizer(monkeypatch):
     verifier = MiniCheckVerifier()
     verifier.tokenizer = WordTokenizer.__call__.__get__(WordTokenizer())  # counting tokenizer
     details = verifier._untimed_details("a claim", [CHUNK, EvidenceChunk("X-2", "w " * 600)])
-    assert details == {"pairs": 2, "truncated_pairs": 1}
+    assert details == {"pairs": 2, "truncated_pairs": 1, "truncation_limit": 512}
 
 
 @pytest.mark.parametrize("name", ["by_edge_case", "by_company", "by_mode", "by_suggestion"])
@@ -274,3 +274,45 @@ def test_every_breakdown_has_binary_accuracy(gold_path, tmp_path, name):
     groups = getattr(results.verifiers["fake"], name)
     assert groups and all(g.binary_accuracy is not None for g in groups.values())
     assert sum(g.n for g in groups.values()) == len(records)
+
+
+def test_hhem_counts_truncated_pairs_through_its_own_tokenizer(monkeypatch):
+    import hf_standins
+    from groundcheck.verify.hf import HHEMVerifier
+
+    hf_standins.install(monkeypatch)
+    verifier = HHEMVerifier()
+    # The stand-in tokenizer cannot count: no entry, and the verdict is unaffected.
+    assert verifier.verify("a claim", [CHUNK]).details.get("truncated_pairs") is None
+
+    def one_token_per_word(prompts, truncation=False):
+        return {"input_ids": [[0] * len(p.split()) for p in prompts]}
+
+    verifier.tokenizer = one_token_per_word
+    result = verifier.verify("a claim", [CHUNK, EvidenceChunk("X-2", "w " * 600)])
+    assert result.details["pairs"] == 2 and result.details["truncated_pairs"] == 1
+    assert result.details["truncation_limit"] == 512
+    verifier.tokenizer = None  # tokenizer could not be loaded: no count, no crash
+    assert "truncated_pairs" not in verifier.verify("a claim", [CHUNK]).details
+
+
+def test_truncation_is_always_stated_for_truncating_verifiers(gold_path, tmp_path):
+    from groundcheck.report.build import verifier_table
+    from groundcheck.verify.evaluate import TruncationStats
+    from groundcheck.verify.fake import FakeVerifier
+
+    results = evaluate_verifiers(
+        ["fake"], lambda n: FakeVerifier(), load_gold(gold_path), gold_path, tmp_path / "r",
+        Prices(), echo=lambda s: None,
+    )  # fmt: skip
+    base = results.verifiers["fake"]
+    zero = TruncationStats(pairs=9, truncated_pairs=0, claims_affected=0, limit=512)
+    hhem = base.model_copy(update={"verifier": "hhem", "truncation": zero})
+    uncounted = base.model_copy(update={"verifier": "minicheck", "truncation": None})
+    text = "\n".join(
+        verifier_table(
+            results.model_copy(update={"verifiers": {"hhem": hhem, "minicheck": uncounted}})
+        )
+    )
+    assert "hhem: truncation (limit 512 tokens): 0 of 9" in text
+    assert "minicheck: truncation was not counted for this run." in text

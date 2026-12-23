@@ -25,7 +25,11 @@ the fine-tuned model tokenize differently and add the claim, so some (chunk, cla
 inputs exceed 512 tokens and `truncation="only_first"` cuts the end of the chunk. Each
 verdict records `pairs` and `truncated_pairs` in `details` (counted after the latency
 clock stops) and `eval-verifiers` reports the totals. HHEM truncates inside its own
-`predict`, which does not expose a count (docs/DESIGN.md, "Needs verification on a Mac").
+`predict`, which does not expose a count, so `HHEMVerifier` tokenizes each pair itself
+with its Flan-T5 tokenizer (prompt template included) and counts pairs longer than
+`max_length` (default 512, a conservative limit; the real limit of the checkpoint is
+in docs/DESIGN.md, "Needs verification on a Mac"). If the tokenizer cannot be loaded,
+no count is recorded and the report says "not counted".
 
 **Three-way models**: the fine-tuned verifier (`verify/finetuned.py`) reuses
 `import_torch_stack` and `pick_device` from here.
@@ -42,6 +46,9 @@ from groundcheck.verify.spans import best_unit_span
 MINICHECK_MODEL = "lytang/MiniCheck-DeBERTa-v3-Large"
 HHEM_MODEL = "vectara/hallucination_evaluation_model"
 MAX_LENGTH = 512
+HHEM_TOKENIZER = "google/flan-t5-base"  # HHEM-2.1-Open is a Flan-T5-base classifier
+# The prompt HHEM-2.1-Open wraps around each pair (approximate; used only for counting).
+HHEM_PROMPT = "<pad> Determine if the hypothesis is true given the premise?\n\nPremise: {premise}\n\nHypothesis: {hypothesis}"  # noqa: E501
 
 
 def import_torch_stack(extra: str = "verifiers") -> tuple[Any, Any]:
@@ -90,7 +97,7 @@ def truncation_details(
     truncated = count_truncated(tokenizer, [c.text for c in chunks], claim, max_length)
     if truncated is None:
         return {}
-    return {"pairs": len(chunks), "truncated_pairs": truncated}
+    return {"pairs": len(chunks), "truncated_pairs": truncated, "truncation_limit": max_length}
 
 
 def support_index(id2label: dict[int, str] | None) -> int:
@@ -222,10 +229,13 @@ class HHEMVerifier(ChunkScoringVerifier):
         device: str | None = None,
         threshold: float = 0.5,
         revision: str | None = None,
+        max_length: int = MAX_LENGTH,
+        tokenizer: str | None = None,
     ):
         torch, transformers = import_torch_stack()
         self._torch = torch
         self.model, self.threshold = model, threshold
+        self.max_length = max_length
         self.device = pick_device(torch, device)
         self.runtime = runtime_version(torch, transformers)
         self.lm = transformers.AutoModelForSequenceClassification.from_pretrained(
@@ -234,6 +244,28 @@ class HHEMVerifier(ChunkScoringVerifier):
         self.lm.to(self.device)
         self.lm.eval()
         self.revision = revision or getattr(self.lm.config, "_commit_hash", None)
+        # Only for counting truncated inputs; a failure just means "not counted".
+        name = tokenizer or getattr(self.lm.config, "foundation", None) or HHEM_TOKENIZER
+        try:
+            self.tokenizer = transformers.AutoTokenizer.from_pretrained(name)
+        except Exception:  # noqa: BLE001
+            self.tokenizer = None
+
+    def _untimed_details(self, claim: str, chunks: list[EvidenceChunk]) -> dict[str, Any]:
+        if self.tokenizer is None:
+            return {}
+        prompts = [HHEM_PROMPT.format(premise=c.text, hypothesis=claim) for c in chunks]
+        try:
+            lengths = [len(ids) for ids in self.tokenizer(prompts, truncation=False)["input_ids"]]
+        except Exception:  # noqa: BLE001  a count is optional; never fail a check over it
+            return {}
+        if len(lengths) != len(chunks):
+            return {}
+        return {
+            "pairs": len(chunks),
+            "truncated_pairs": sum(n > self.max_length for n in lengths),
+            "truncation_limit": self.max_length,
+        }
 
     def support_probs(self, claim: str, texts: list[str]) -> list[float]:
         with self._torch.no_grad():

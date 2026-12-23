@@ -26,6 +26,9 @@ The verdict:
 - **unsupported** otherwise, including **every claim without a number**: this verifier
   has no opinion on those and says so in `details["no_numbers"]`.
 
+Percent and percentage points are different quantities ("rose 2%" is contradicted by
+"rose 2 percentage points"; 100 basis points are 1 point), see `groundcheck.finnum`.
+
 Honest limits (docs/DESIGN.md, "NumericVerifier"):
 
 - it does not read: a claim whose number, period and row label all match is supported

@@ -253,6 +253,8 @@ class TruncationStats(BaseModel):
     pairs: int
     truncated_pairs: int
     claims_affected: int
+    claims_counted: int = 0  # claims whose inputs were counted (0 in older result files)
+    limit: int | None = None  # the token limit counted against, if recorded
 
 
 class BinaryMetrics(BaseModel):
@@ -380,6 +382,8 @@ def truncation_stats(predictions: list[Prediction]) -> TruncationStats | None:
         pairs=sum(int(d.get("pairs", 0)) for d in counted),
         truncated_pairs=sum(d["truncated_pairs"] for d in counted),
         claims_affected=sum(d["truncated_pairs"] > 0 for d in counted),
+        claims_counted=len(counted),
+        limit=next((d["truncation_limit"] for d in counted if "truncation_limit" in d), None),
     )
 
 
@@ -732,7 +736,8 @@ def _verifier_section(r: VerifierReport) -> list[str]:
         lines += [
             "",
             f"Truncation: {t.truncated_pairs} of {t.pairs} (chunk, claim) input(s) were "
-            f"longer than the model's token limit and lost the end of the chunk "
+            f"longer than the model's token limit"
+            f"{f' ({t.limit} tokens)' if t.limit else ''} and lost the end of the chunk "
             f"({t.claims_affected} of {r.n} claim(s) affected).",
         ]
     ev = r.evidence_agreement

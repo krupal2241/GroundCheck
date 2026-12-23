@@ -12,9 +12,14 @@ into a `Quantity` and compares values.
   "billion" / "trillion" (or "$1.2B", "$5M", "$3bn" directly after a dollar amount);
   1 and False when no scale is written, as in a table cell;
 - `value` = raw * scale;
-- `kind`: `currency` ("$", "dollars"), `percent` ("%", "percent", "percentage points"),
+- `kind`: `currency` ("$", "dollars"), `percent` ("%", "percent", and also percentage
+  points, see `points`),
   `year` (a bare four-digit 1900-2099 integer, or "fiscal 2025", "FY2025", "FY25"),
   else `count`;
+- `points`: True for a change in percentage points ("2 percentage points", "2 pp",
+  "2 ppt", "200 basis points", "200 bps"); `raw` is then in percentage points (100 basis
+  points are 1 point). A "2%" and a "2 percentage points" are different quantities:
+  "margin rose 2%" is not "margin rose 2 percentage points" (docs/labeling_guide.md);
 - `decimals`: decimal places written, which sets the rounding tolerance;
 - `range_role`: "low" / "high" for the two ends of "$25 billion to $27 billion",
   "between $25 and $27 billion" (the first number inherits the scale) or "4-5%".
@@ -36,8 +41,9 @@ Signs are ignored unless `signed=True`: a table's "(4)%" and a sentence's "decre
 Known limits (see docs/DESIGN.md): a bare four-digit integer between 1900 and 2099 is
 read as a year even when it is a count ("2025 employees"); a small integer in
 parentheses is read as a footnote marker, not a negative, unless it is a whole table
-cell; spelled-out numbers ("twenty") and non-dollar currencies are not parsed; "basis
-points" are plain counts.
+cell; spelled-out numbers ("twenty") and non-dollar currencies are not parsed. A bare
+"2%" is never matched to "2 percentage points" (a claim that says "rose 2%" about a
+point change is wrong), but a table cell with no unit still matches either.
 """
 
 import re
@@ -65,7 +71,11 @@ SCALE_NAMES = {1e3: "thousand", 1e6: "million", 1e9: "billion", 1e12: "trillion"
 # Digits with proper thousands separators (exactly three digits after each comma), or
 # plain digits; optional decimals. ".5" (no leading zero) is read as 0.5.
 NUMBER_RE = re.compile(r"(?:\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:\.\d+)?|(?<![\d.])\.\d+")
-_PERCENT_RE = re.compile(r"\)?\s?%|\)?\s(?:percent(?:age\s+points?)?|per\s+cent)\b", re.I)
+# Percentage points ("2 percentage points", "2 pp", "2 ppt", "%-points") and basis points
+# (100 bps = 1 point). Tried before _PERCENT_RE.
+_POINTS_RE = re.compile(r"\)?\s?(?:percent(?:age)?[\s-]+points?|%[\s-]*points?|ppts?|pp)\b", re.I)
+_BASIS_RE = re.compile(r"\)?\s?(?:basis[\s-]+points?|bps|bp)\b", re.I)
+_PERCENT_RE = re.compile(r"\)?\s?%|\)?\s(?:percent|per\s+cent)\b", re.I)
 _SCALE_RE = re.compile(r"\)?[\s-]?(thousand|million|billion|trillion)s?\b", re.I)
 _ABBREVIATION_RE = re.compile(r"(bn|mm|mn|tn|k|m|b|t)\b", re.I)
 _DOLLARS_RE = re.compile(
@@ -93,6 +103,7 @@ class Quantity:
     kind: Kind = "count"
     decimals: int = 0
     fiscal: bool = False  # a year written as "fiscal 2025" / "FY2025"
+    points: bool = False  # percentage points or basis points (raw is in points)
     range_role: Literal["low", "high"] | None = None
 
     @property
@@ -172,7 +183,9 @@ def _parse_one(text: str, match: re.Match) -> Quantity:
     rest = text[end:]
     right = end
     closed = opened and rest.startswith(")")
-    percent = _PERCENT_RE.match(rest)
+    basis = _BASIS_RE.match(rest)
+    points = _POINTS_RE.match(rest) or basis
+    percent = points or _PERCENT_RE.match(rest)
     scale_word = None if percent else _SCALE_RE.match(rest)
     abbreviation = None
     if currency and not percent and not scale_word:
@@ -201,6 +214,8 @@ def _parse_one(text: str, match: re.Match) -> Quantity:
         or len(number) >= 3
         or _is_cell(text, left + prefix.index("("), end)
     )
+    if basis:
+        raw, decimals = raw / 100, decimals + 2
     if minus or accounting:
         raw = -raw
     if not (opened and closed):
@@ -232,6 +247,7 @@ def _parse_one(text: str, match: re.Match) -> Quantity:
         kind=kind,
         decimals=decimals,
         fiscal=fiscal,
+        points=bool(points),
     )
 
 
@@ -298,6 +314,9 @@ def same_number(
         other = b if a.kind == "percent" else a
         if other.kind != "count" or other.scale_stated:
             return False
+    elif a.kind == "percent" and a.points != b.points:
+        # "2%" is not "2 percentage points".
+        return False
 
     def equal(x: float, unit_x: float, y: float, unit_y: float) -> bool:
         tolerance = 0.5 * max(unit_x, unit_y) if rounding else 0.0

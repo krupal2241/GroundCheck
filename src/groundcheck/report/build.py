@@ -45,6 +45,7 @@ from groundcheck.verify.evaluate import (
 )
 
 COMPARE_FILE = "compare.json"
+TRUNCATING_VERIFIERS = frozenset({"minicheck", "hhem", "finetuned"})
 RESULTS_START = "<!-- RESULTS:START -->"
 RESULTS_END = "<!-- RESULTS:END -->"
 BALANCE_START = "<!-- BALANCE:START -->"
@@ -290,14 +291,17 @@ def verifier_table(results: EvalResults | None) -> list[str]:
                 f"{_pct(r.accuracy_parse_errors_wrong)} (supported vs not: "
                 f"{_pct(r.binary_accuracy_parse_errors_wrong)}).",
             ]
-        if r.truncation is not None and r.truncation.truncated_pairs:
+        if r.truncation is not None:
             t = r.truncation
+            limit = f" (limit {t.limit} tokens)" if t.limit else ""
             lines += [
                 "",
-                f"{r.verifier}: {t.truncated_pairs} of {t.pairs} (chunk, claim) inputs "
-                f"exceeded the model's token limit and lost the end of the chunk "
-                f"({t.claims_affected} claim(s) affected).",
+                f"{r.verifier}: truncation{limit}: {t.truncated_pairs} of {t.pairs} "
+                f"(chunk, claim) inputs exceeded the model's token limit and lost the end of "
+                f"the chunk ({t.claims_affected} of {r.n} claim(s) affected).",
             ]
+        elif r.verifier in TRUNCATING_VERIFIERS:
+            lines += ["", f"{r.verifier}: truncation was not counted for this run."]
     lines += [
         "",
         "Accuracy and macro-F1 are over three labels (supported, contradicted, "
