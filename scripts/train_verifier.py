@@ -10,7 +10,7 @@ Examples:
     python scripts/train_verifier.py --limit-train 200 --epochs 1   # smoke test on a Mac
 
 Needs the [train] extra (`pip install -e ".[train]"`). On a free Colab GPU, use
-notebooks/finetune_verifier_colab.ipynb.
+notebooks/finetune_verifier.ipynb.
 """
 
 from groundcheck.training.train import main

@@ -3,6 +3,7 @@ over stand-in transformers, and the FineTunedVerifier that loads its output."""
 
 import json
 import random
+import re
 
 import pytest
 
@@ -359,13 +360,34 @@ def test_cli_errors_are_clean(capsys):
 def test_colab_notebook_builds_data_trains_and_downloads():
     from pathlib import Path
 
-    notebook_path = Path(__file__).parents[1] / "notebooks" / "finetune_verifier_colab.ipynb"
+    notebook_path = Path(__file__).parents[1] / "notebooks" / "finetune_verifier.ipynb"
     notebook = json.loads(notebook_path.read_text())
     source = "".join("".join(cell["source"]) for cell in notebook["cells"])
-    assert "groundcheck build-training-data" in source
+    assert '"groundcheck", "build-training-data"' in source
     assert "scripts/train_verifier.py" in source and "--seed" in source
     assert '".[train]"' in source and "files.download" in source
     assert all(cell.get("outputs", []) == [] for cell in notebook["cells"])  # committed clean
+
+
+def test_colab_notebook_is_foolproof():
+    """Runs top to bottom with no edits: valid code, settings in one cell, public clone."""
+    import ast
+    from pathlib import Path
+
+    notebook_path = Path(__file__).parents[1] / "notebooks" / "finetune_verifier.ipynb"
+    notebook = json.loads(notebook_path.read_text())
+    code = ["".join(c["source"]) for c in notebook["cells"] if c["cell_type"] == "code"]
+    for source in code:
+        ast.parse(source)  # no `!` or `%` magics, so every cell is plain Python
+    source = "\n".join(code)
+    first = code[0]  # the settings cell: every variable the user may change
+    for name in ("REPO", "BRANCH", "BASE_MODEL", "EPOCHS", "BATCH_SIZE", "SEED", "RUN_SMOKE_TEST"):
+        assert re.search(rf"^{name} = ", first, re.M)
+    assert "torch.cuda.is_available()" in source and "T4 GPU" in source  # friendly GPU check
+    assert "https://github.com/{REPO}.git" in source and "token" not in source.lower()
+    assert "Counter" in source and "train.jsonl" in source  # split sizes and class balance
+    assert "metrics_summary.json" in source and "make_archive" in source
+    assert "API_KEY" not in source.upper()  # no API keys
 
 
 def test_rules_found_noisy_on_real_filings_are_tightened():
@@ -399,3 +421,16 @@ def test_page_furniture_and_contents_tables_give_no_seeds():
     assert sentence_seeds(chunk("A", "1", "prose", 0, prose), 8, 45) == []
     toc = "[TABLE]\n | Page\nFirmwide Risk Management | 83\n[/TABLE]"
     assert table_seeds(chunk("A", "1", "table", 0, toc)) == []
+
+
+def test_eval_verifiers_accepts_model_path_as_the_finetuned_route():
+    from groundcheck.cli import build_parser, verifier_options
+
+    args = build_parser().parse_args(
+        ["eval-verifiers", "--verifier", "finetuned", "--model-path", "models/unpacked"]
+    )
+    assert verifier_options(args).finetuned_path == __import__("pathlib").Path("models/unpacked")
+    old = build_parser().parse_args(
+        ["eval-verifiers", "--verifier", "finetuned", "--finetuned-path", "m"]
+    )
+    assert str(verifier_options(old).finetuned_path) == "m"

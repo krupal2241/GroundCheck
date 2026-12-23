@@ -267,7 +267,7 @@ provisional until they are calibrated on labeled data.
 | Candidates | `python scripts/generate_candidates.py --mode {rag,no-context,wrong-context}` | `data/candidates/*.jsonl` |
 | Gold set | `groundcheck label-check && groundcheck export-labels` | `data/eval/gold_labels.jsonl` |
 | Verifiers | `groundcheck eval-verifiers --verifier numeric prompted hhem minicheck` | `results/verifier_eval.{json,md}`, `results/predictions/` |
-| Fine-tuned verifier | `notebooks/finetune_verifier_colab.ipynb`, then `--verifier finetuned --finetuned-path models/...` | `models/` (not committed) |
+| Fine-tuned verifier | `notebooks/finetune_verifier.ipynb`, then `--verifier finetuned --finetuned-path models/...` | `models/` (not committed) |
 | Error analysis | `groundcheck error-report` | `results/error_report.md` |
 | Report | `groundcheck report` | this README's results, `docs/RESULTS.md`, `docs/figures/` |
 

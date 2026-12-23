@@ -1066,7 +1066,7 @@ as in the guide), else **contradicted** if any chunk's is contradicted, else
 **unsupported**; the chunk the verdict rests on is cited, and `score` is the highest
 P(supported). It plugs into `eval-verifiers --verifier finetuned --finetuned-path DIR`.
 
-**Colab** (`notebooks/finetune_verifier_colab.ipynb`): clone, install `.[train]`,
+**Colab** (`notebooks/finetune_verifier.ipynb`): clone, install `.[train]`,
 `build-training-data`, a 64-example smoke run, the real run, print `metrics.json` and
 the model card, optionally `eval-verifiers` on the gold set on the T4, and download
 the model as a zip. Latency must be re-measured on the Mac for the README.

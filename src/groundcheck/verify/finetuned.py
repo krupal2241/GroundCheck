@@ -44,7 +44,7 @@ class FineTunedVerifier(BaseVerifier):
         if not (path / "config.json").is_file():
             raise VerifierError(
                 f"no fine-tuned model at {path} (expected config.json); train one with "
-                "scripts/train_verifier.py or notebooks/finetune_verifier_colab.ipynb"
+                "scripts/train_verifier.py or notebooks/finetune_verifier.ipynb"
             )
         torch, transformers = import_torch_stack()
         self._torch = torch
