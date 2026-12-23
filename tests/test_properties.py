@@ -177,7 +177,10 @@ def test_aliases_are_the_same_amount_in_other_units(n, word):
     for token in aliases(quantity):
         assert "," not in token and token != quantity.token
         assert any(
-            float(token) * s == pytest.approx(n * scale, rel=1e-9) for s in (1.0, 1e3, 1e6, 1e9)
+            # an alias is rounded to three decimals (999.999999 -> 1000), a relative error of
+            # up to 1e-9 that hypothesis found at n=999999999 thousand
+            float(token) * s == pytest.approx(n * scale, rel=1e-8)
+            for s in (1.0, 1e3, 1e6, 1e9)
         )
 
 

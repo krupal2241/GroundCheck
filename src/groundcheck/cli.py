@@ -646,6 +646,43 @@ def cmd_calibrate_cascade(args: argparse.Namespace) -> int:
     return 0
 
 
+def _engine(args: argparse.Namespace):
+    from groundcheck.check.setup import build_engine
+
+    return build_engine(
+        args.llm_config,
+        args.provider,
+        args.model,
+        args.allow_paid,
+        verifier_options(args),
+        retrieval_variant=getattr(args, "variant", None),
+        dry_run=args.dry_run,
+    )
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    from groundcheck.check.render import render_text
+    from groundcheck.ingest import ingest_file
+
+    if bool(args.answer) == bool(args.answer_file):
+        raise ConfigError("give the answer with exactly one of --answer or --answer-file")
+    answer = args.answer or args.answer_file.read_text(encoding="utf-8")
+    doc = ingest_file(args.doc)
+    engine = _engine(args)
+    result = engine.check(doc, args.question, answer, args.verifier, args.top_k, args.correct)
+    print(result.model_dump_json(indent=2) if args.json else render_text(result))
+    return 0
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    from groundcheck.check.api import create_app, run_server
+
+    app = create_app(_engine(args), default_verifier=args.verifier, top_k=args.top_k)
+    print(f"GroundCheck API on http://{args.host}:{args.port}  (POST /documents, POST /check)")
+    run_server(app, args.host, args.port)
+    return 0
+
+
 def cmd_error_report(args: argparse.Namespace) -> int:
     gold = load_gold(args.gold)
     text = error_report(args.results_dir, gold, args.gold, args.verifier)
@@ -705,7 +742,18 @@ def cmd_demo(args: argparse.Namespace) -> int:
     pipeline = DemoPipeline(
         provider, retriever.search, retrieval_info, llm_config, lambda n: make_verifier(n, options)
     )
-    app = build_app(pipeline, tickers, verifiers)
+    from groundcheck.check.service import CheckEngine
+
+    check_engine = CheckEngine(
+        provider=provider,
+        llm_config=llm_config,
+        embedder=embedder,
+        verifier_factory=(lambda n: make_verifier("fake" if n == "cascade" else n, options))
+        if args.dry_run
+        else (lambda n: make_verifier(n, options)),
+    )
+    check_verifiers = ["fake"] if args.dry_run else ["cascade", *verifiers]
+    app = build_app(pipeline, tickers, verifiers, check_engine, check_verifiers)
     identity = provider.identity()
     print(
         f"GroundCheck demo: {identity.provider} {identity.model}, retriever {name} "
@@ -892,6 +940,27 @@ def add_verifier_options(parser: argparse.ArgumentParser) -> None:
         default=None,
         help="cascade: stages and thresholds (default config/verify.yaml)",
     )
+
+
+def add_check_options(parser: argparse.ArgumentParser) -> None:
+    """Options shared by `check` and `serve`."""
+    parser.add_argument(
+        "--verifier", choices=VERIFIER_NAMES, default="cascade", help="default: cascade"
+    )
+    parser.add_argument("--top-k", type=int, default=8, help="passages searched per claim")
+    parser.add_argument(
+        "--correct",
+        choices=["remove", "rewrite"],
+        default=None,
+        help="also produce a corrected answer",
+    )
+    parser.add_argument("--variant", default=None, help="retrieval variant (default: hybrid)")
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="offline stand-ins (fake LLM, hashing embedder, fake verifier): no Ollama, no models",
+    )
+    add_verifier_options(parser)
 
 
 def add_cooldown_option(parser: argparse.ArgumentParser, where: str) -> None:
@@ -1207,6 +1276,27 @@ def build_parser() -> argparse.ArgumentParser:
     calibrate.add_argument("--write", action="store_true", help="save the block to the config")
     add_verifier_options(calibrate)
     calibrate.set_defaults(func=cmd_calibrate_cascade)
+
+    check = subparsers.add_parser(
+        "check",
+        help="check a chatbot answer against your own document (txt, md, html, pdf)",
+    )
+    check.add_argument("--doc", type=Path, required=True, help="the source document")
+    check.add_argument("--question", required=True)
+    check.add_argument("--answer", default=None, help="the chatbot's answer")
+    check.add_argument("--answer-file", type=Path, default=None, help="read the answer from a file")
+    check.add_argument("--json", action="store_true", help="print the full result as JSON")
+    add_check_options(check)
+    check.set_defaults(func=cmd_check)
+
+    serve = subparsers.add_parser(
+        "serve",
+        help="local API (FastAPI, 127.0.0.1 only): POST /documents, POST /check ([app] extra)",
+    )
+    serve.add_argument("--host", default="127.0.0.1", help="refused unless 127.0.0.1/localhost")
+    serve.add_argument("--port", type=int, default=8000)
+    add_check_options(serve)
+    serve.set_defaults(func=cmd_serve)
 
     errors = subparsers.add_parser(
         "error-report",
