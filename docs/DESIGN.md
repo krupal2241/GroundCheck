@@ -2136,6 +2136,60 @@ retrieval for a long document, resume after a crash, changed settings, cooldown)
 the CLI and the report section; the retrieval config and `--variants`; the notebook;
 `--mode all`, `--plan` and the defaults.
 
+## Hardening, speed and the browser extension (branch `hardening-and-extension`), Parts A to E
+
+**Audit (docs/AUDIT_2026-12.md).** Fourteen confirmed findings with regression tests in
+`tests/test_audit_hardening.py`. The design points worth knowing: the API screens every
+request in one function (`screen_request`, a pure function, so it is tested without a
+server); `refilter_dir` works on raw lines so it cannot lose data it did not change;
+`pipeline.run` re-reads the candidate file just before each append, which makes a second
+generation run safe; `_read_partial` of `eval-public` tolerates a torn last line and
+refuses damage anywhere else; ingestion keeps table rows on their own lines.
+
+**Warm models and the document cache (`check/service.py`).** `CheckEngine` keeps verifiers,
+the LLM provider and ONE embedder (`load_embedder`; before, `open_document` made a new
+embedder for every document) for the life of the process, each built on first use with a log
+line. Documents live in an `OrderedDict` used as a least-recently-used cache, limited by
+count (16) and total characters (20 million); a document and its index are dropped together,
+the document being used is never dropped, and `get_document` on an evicted id says so.
+`warmup()` runs one tiny check (so the verifier, embedder and the LLM are loaded) and drops
+its document; `groundcheck serve --warmup` calls it before listening. `Timing` gained
+`index_ms` and `stage_ms` (cascade stages summed over claims); a stage that never ran is
+absent, which is how a skipped judge shows.
+
+**Cascade skipping.** Stages were already lazy (`decide` asks for a stage only when no earlier
+one decided; the numeric stage is not called when the claim has no figures). This branch adds
+the timing and the tests that pin the behavior: no judge call after a confident fast stage,
+no numeric call without figures.
+
+**`bench-check` (`check/bench.py`).** Runs the full `CheckEngine.check` over `examples/`.
+Warm-up (`engine.warmup` plus one untimed pass) is excluded; each timed pass starts every
+document cold (ingest and index are real costs) and later cases of that document reuse its
+index. It prints p50 and p95 for ingest, index, split, retrieve, verify (with the numeric /
+fast / judge parts) and total, and writes `results/check_latency.json` (marked `dry_run` when
+the offline stand-ins were used). Latency only; the expected verdicts are not used.
+
+**Extension (`extension/`, docs/EXTENSION.md).** Manifest V3, no build step, no dependencies.
+`background.js` registers the "Check with GroundCheck" context-menu item and opens the side
+panel; `panel.js` does the work through small pure modules in `lib/` (request building,
+result formatting and highlighting, the API client with an injectable `fetch`, settings and
+the active document in `chrome.storage`, and the adapter interface with only the generic
+"read the selection" adapter). The panel builds the page from text nodes only. Server side,
+`screen_request` allows loopback origins and `chrome-extension://<id>` origins from
+`--allow-origin` plus the bundled ID, answers CORS preflights for them and refuses everything
+else with 403; the manifest's CSP limits connections to `127.0.0.1`. Node's test runner runs
+the pure modules and the manifest checks (`node --test extension/test`, also run by
+`tests/test_extension.py` when node exists). The activeTab permission is granted by the
+toolbar click or the context-menu click, which is what lets the panel read the selection.
+
+**Examples and documents for people.** `examples/` (fictional), `docs/DEMO_SCRIPT.md`,
+`docs/INTERVIEW_NOTES.md` (walkthrough and tough questions), `docs/RESUME_BULLETS.md`
+(placeholders and a checklist of what must be measured first).
+
+**Tests**: the audit regressions; the document cache, embedder reuse, warm-up and `serve
+--warmup`; cascade skipping with timing; `bench-check` with fakes; the extension's JavaScript
+and the API's origin handling; the examples as a pipeline smoke test.
+
 ## Needs verification on a Mac
 
 Nothing below could be checked without real models, which were deliberately not run.
@@ -2251,3 +2305,22 @@ Nothing below could be checked without real models, which were deliberately not 
     offline), then the overnight command from docs/PLAN.md. Check the summary table, that
     no existing record changed (`git diff --stat data/candidates`), and that wrong-context
     failures (no mismatched passages) are only a few questions.
+21. **The extension in real Chrome.** Never loaded in a browser. Follow docs/EXTENSION.md:
+    load unpacked, check that the extension ID shown on `chrome://extensions` equals
+    `kfkakabppmaoiipgodpkpcbdphipbkmm` (otherwise start the server with `--allow-origin <id>`),
+    upload a file, select text, use both the toolbar button and the context menu, try a PDF,
+    stop the server and check the error message, restart it and check that the panel asks for
+    the file again. Check that `chrome.sidePanel.open` from the context menu works on your
+    Chrome version (116 or newer) and that the CORS preflight succeeds for an upload.
+22. **A real-model check through the extension.** With `groundcheck serve --warmup` and the
+    real models, check an answer from `examples/northwind-report/cases.json` and a longer real
+    PDF; read the verdicts and quotes, and compare the time with `groundcheck check` on the
+    same input.
+23. **`bench-check` on real models.** `groundcheck bench-check --runs 5 --cooldown-seconds 30`
+    (a dry run writes the same file but is marked `dry_run`). Read `results/check_latency.json`:
+    which stage dominates (the judge and the first embedder load are the likely ones), and
+    whether p95 is far above p50.
+24. **`serve --warmup` memory on 8 GB.** The server keeps HHEM, the embedder and the Ollama
+    model (a separate process) loaded at once. Watch Activity Monitor during `serve --warmup`
+    and after a few checks; the default cache is 16 documents (`--max-documents`). Lower it,
+    or use `--verifier numeric`/a smaller cascade, if the machine swaps.
