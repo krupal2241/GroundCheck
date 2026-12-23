@@ -101,7 +101,7 @@ def load_inputs(
     path = results_dir / "verifier_eval.json"
     if path.is_file():
         try:
-            results = EvalResults.model_validate_json(path.read_text())
+            results = EvalResults.model_validate_json(path.read_text(encoding="utf-8"))
         except ValidationError as exc:
             inputs.problems.append(f"{_show(path)} is not a valid verifier_eval.json: {exc}")
         else:
@@ -127,7 +127,7 @@ def load_inputs(
     compare_path = retrieval_dir / COMPARE_FILE
     if compare_path.is_file():
         try:
-            data = json.loads(compare_path.read_text())
+            data = json.loads(compare_path.read_text(encoding="utf-8"))
             if not isinstance(data, dict) or not isinstance(data.get("variants"), list):
                 raise ValueError("no variants list")
             inputs.compare = data
@@ -137,7 +137,9 @@ def load_inputs(
         if p.name == COMPARE_FILE:
             continue
         try:
-            inputs.retrieval[p.name] = RetrievalReport.model_validate_json(p.read_text())
+            inputs.retrieval[p.name] = RetrievalReport.model_validate_json(
+                p.read_text(encoding="utf-8")
+            )
         except ValidationError:
             inputs.problems.append(f"{_show(p)} is not a retrieval report; skipped")
     if not inputs.retrieval:
@@ -677,28 +679,28 @@ def build_report(
             )
     docs_dir.mkdir(parents=True, exist_ok=True)
     results_md = docs_dir / "RESULTS.md"
-    results_md.write_text(results_markdown(inputs, figures))
+    results_md.write_text(results_markdown(inputs, figures), encoding="utf-8")
 
     readme_updated = False
     if inputs.missing:
         messages.append("README.md results section left untouched: inputs are missing.")
     elif readme.is_file():
         new = replace_between(
-            readme.read_text(), RESULTS_START, RESULTS_END, readme_section(inputs)
+            readme.read_text(encoding="utf-8"), RESULTS_START, RESULTS_END, readme_section(inputs)
         )
         if new is None:
             messages.append(
                 f"{readme} has no {RESULTS_START} / {RESULTS_END} markers; not changed."
             )
         else:
-            readme.write_text(new)
+            readme.write_text(new, encoding="utf-8")
             readme_updated = True
 
     card = docs_dir / "DATASET_CARD.md"
     if inputs.balance and card.is_file():
         body = "\n".join(balance_table(inputs.balance))
-        new = replace_between(card.read_text(), BALANCE_START, BALANCE_END, body)
+        new = replace_between(card.read_text(encoding="utf-8"), BALANCE_START, BALANCE_END, body)
         if new is not None:
-            card.write_text(new)
+            card.write_text(new, encoding="utf-8")
             messages.append(f"Updated the class-balance table in {card}.")
     return ReportOutcome(results_md, readme_updated, figures, inputs.missing, messages)

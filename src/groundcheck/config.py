@@ -120,7 +120,7 @@ class CompaniesConfig(BaseModel):
 def load_companies(path: Path = DEFAULT_COMPANIES_PATH) -> CompaniesConfig:
     """Read and validate the companies YAML file."""
     try:
-        raw = yaml.safe_load(Path(path).read_text())
+        raw = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
     except FileNotFoundError as exc:
         raise ConfigError(f"config file not found: {path}") from exc
     try:
@@ -209,6 +209,6 @@ def load_llm_config(path: Path | None = None) -> LLMConfig:
             raise ConfigError(f"LLM config file not found: {target}")
         return LLMConfig()
     try:
-        return LLMConfig.model_validate(yaml.safe_load(target.read_text()) or {})
+        return LLMConfig.model_validate(yaml.safe_load(target.read_text(encoding="utf-8")) or {})
     except ValidationError as exc:
         raise ConfigError(f"invalid LLM config {target}:\n{exc}") from exc

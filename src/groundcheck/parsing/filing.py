@@ -113,8 +113,10 @@ def parse_company(
         raise ConfigError(f"{company.ticker}: {source} not found; run `groundcheck download`")
     parsed, text = parse_html(company, source.read_bytes())
     parsed_dir.mkdir(parents=True, exist_ok=True)
-    (parsed_dir / f"{company.ticker}.json").write_text(parsed.model_dump_json(indent=2) + "\n")
-    (parsed_dir / f"{company.ticker}.txt").write_text(text + "\n")
+    (parsed_dir / f"{company.ticker}.json").write_text(
+        parsed.model_dump_json(indent=2) + "\n", encoding="utf-8"
+    )
+    (parsed_dir / f"{company.ticker}.txt").write_text(text + "\n", encoding="utf-8")
     return parsed
 
 
@@ -122,4 +124,4 @@ def load_parsed(ticker: str, parsed_dir: Path = DEFAULT_PARSED_DIR) -> ParsedFil
     path = parsed_dir / f"{ticker}.json"
     if not path.is_file():
         raise ConfigError(f"{path} not found; run `groundcheck parse`")
-    return ParsedFiling.model_validate_json(path.read_text())
+    return ParsedFiling.model_validate_json(path.read_text(encoding="utf-8"))

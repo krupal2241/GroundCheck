@@ -41,8 +41,9 @@ def paragraphs_of(text: str, label: str = "paragraph", start: int = 1) -> list[P
 
 
 def decode(data: bytes) -> str:
+    """Text from bytes; never raises (a damaged or odd file gives replacement characters)."""
     if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
-        return data.decode("utf-16")
+        return data.decode("utf-16", errors="replace")
     try:
         return data.decode("utf-8-sig")
     except UnicodeError:
@@ -64,7 +65,10 @@ def load_md(data: bytes) -> list[Paragraph]:
 def load_html(data: bytes) -> list[Paragraph]:
     from groundcheck.parsing.html_text import html_to_text
 
-    return paragraphs_of(html_to_text(data))
+    try:
+        return paragraphs_of(html_to_text(data))
+    except RecursionError as exc:  # absurdly deep nesting
+        raise IngestError("the HTML is nested too deeply to read") from exc
 
 
 def load_pdf(data: bytes) -> list[Paragraph]:
@@ -80,8 +84,12 @@ def load_pdf(data: bytes) -> list[Paragraph]:
         if reader.is_encrypted:
             raise IngestError("the PDF is encrypted; remove the password first")
         pages = [page.extract_text() or "" for page in reader.pages]
+    except IngestError:
+        raise
     except PdfReadError as exc:
         raise IngestError(f"could not read the PDF: {exc}") from exc
+    except Exception as exc:  # noqa: BLE001  pypdf raises many types on malformed files
+        raise IngestError(f"could not read the PDF ({type(exc).__name__}): {exc}") from exc
     out: list[Paragraph] = []
     for number, page in enumerate(pages, start=1):
         page = HYPHEN_BREAK_RE.sub("", page.replace("\r\n", "\n"))

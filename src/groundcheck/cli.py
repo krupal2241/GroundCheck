@@ -359,7 +359,7 @@ def cmd_eval_retrieval(args: argparse.Namespace) -> int:
         out = args.out if args.out and not args.compare else None
         out = out or args.results_dir / f"retrieval_{name}.json"
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(report.model_dump_json(indent=2) + "\n")
+        out.write_text(report.model_dump_json(indent=2) + "\n", encoding="utf-8")
         if not args.compare:
             print(format_report(report))
             print(f"Per-question results: {out}")
@@ -469,7 +469,7 @@ def cmd_label_plan(args: argparse.Namespace) -> int:
         print("--dry-run: plan not written.")
         return 0
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(plan.to_json(candidates))
+    args.out.write_text(plan.to_json(candidates), encoding="utf-8")
     print(f"Wrote {args.out}; label it with: groundcheck label --plan {args.out}")
     return 0
 
@@ -712,8 +712,13 @@ def cmd_calibrate_cascade(args: argparse.Namespace) -> int:
     print(block)
     if args.write:
         target = args.verify_config or DEFAULT_VERIFY_CONFIG_PATH
-        target.write_text(block, encoding="utf-8")
-        print(f"Wrote {target}")
+        if target.is_file():  # keep the previous thresholds (and their comments)
+            backup = target.with_name(target.name + ".bak")
+            backup.write_text(target.read_text(encoding="utf-8"), encoding="utf-8")
+        part = target.with_name(target.name + ".part")
+        part.write_text(block, encoding="utf-8")
+        part.replace(target)
+        print(f"Wrote {target} (the previous file is kept as {target.name}.bak)")
     else:
         print("(not written; pass --write to save it)")
     return 0
@@ -761,7 +766,7 @@ def cmd_error_report(args: argparse.Namespace) -> int:
     text = error_report(args.results_dir, gold, args.gold, args.verifier)
     out = args.out or args.results_dir / "error_report.md"
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(text)
+    out.write_text(text, encoding="utf-8")
     print(f"Wrote {out}")
     return 0
 

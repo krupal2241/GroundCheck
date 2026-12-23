@@ -81,7 +81,7 @@ def load_cascade_config(path: Path | None = None) -> CascadeConfig:
     if not path.is_file():
         raise ConfigError(f"cascade config {path} not found")
     try:
-        return CascadeConfig.model_validate(yaml.safe_load(path.read_text()) or {})
+        return CascadeConfig.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")) or {})
     except (ValidationError, yaml.YAMLError) as exc:
         raise ConfigError(f"invalid cascade config {path}:\n{exc}") from exc
 

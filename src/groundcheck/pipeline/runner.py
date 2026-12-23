@@ -185,7 +185,7 @@ def is_unchanged(ctx: Context, stage: Stage, current: str) -> bool:
     if ctx.options.force or not stamp.is_file():
         return False
     try:
-        stored = json.loads(stamp.read_text())
+        stored = json.loads(stamp.read_text(encoding="utf-8"))
     except json.JSONDecodeError:
         return False
     return stored.get("fingerprint") == current and all(p.exists() for p in stage.outputs(ctx))
@@ -200,7 +200,7 @@ def store_stamp(ctx: Context, stage: Stage, current: str, seconds: float) -> Non
         "seconds": round(seconds, 2),
         "outputs": [str(p) for p in stage.outputs(ctx)],
     }
-    _stamp_path(ctx, stage.name).write_text(json.dumps(stamp, indent=2) + "\n")
+    _stamp_path(ctx, stage.name).write_text(json.dumps(stamp, indent=2) + "\n", encoding="utf-8")
 
 
 # --- the stages ----------------------------------------------------------------------
@@ -334,7 +334,7 @@ def run_export_labels(ctx: Context) -> int:
 
 
 def _has_gold(ctx: Context) -> bool:
-    return ctx.paths.gold.is_file() and bool(ctx.paths.gold.read_text().strip())
+    return ctx.paths.gold.is_file() and bool(ctx.paths.gold.read_text(encoding="utf-8").strip())
 
 
 def _verifiers(ctx: Context) -> list[str]:

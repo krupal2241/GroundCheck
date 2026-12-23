@@ -271,7 +271,17 @@ def _read_partial(path: Path, header: dict) -> list[PublicPrediction]:
             f"{path.name} was started with different settings ({found}); "
             "re-run with --restart to discard it"
         )
-    return [PublicPrediction.model_validate_json(line) for line in lines[1:]]
+    predictions = []
+    for number, line in enumerate(lines[1:], start=2):
+        try:
+            predictions.append(PublicPrediction.model_validate_json(line))
+        except ValueError:
+            if number != len(lines):  # damage in the middle is not a crash mid-write
+                raise PublicEvalError(f"{path.name}, line {number}: not a prediction") from None
+            # A torn last line (the run died while writing it): drop it, and rewrite the
+            # file without it so the next append starts on a fresh line.
+            path.write_text("".join(f"{x}\n" for x in lines[:-1]), encoding="utf-8")
+    return predictions
 
 
 def evaluate_public(
@@ -358,7 +368,7 @@ def load_public_results(results_dir: Path) -> tuple[list[PublicEvalResult], list
     found, problems = [], []
     for path in sorted(results_dir.glob("public_eval_*.json")) if results_dir.is_dir() else []:
         try:
-            found.append(PublicEvalResult.model_validate_json(path.read_text()))
+            found.append(PublicEvalResult.model_validate_json(path.read_text(encoding="utf-8")))
         except ValueError:
             problems.append(f"{path.name} is not a public evaluation result; skipped")
     return found, problems

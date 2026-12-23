@@ -119,6 +119,6 @@ def write_comparison(
         "recommendation": recommendation,
         "variants": rows,
     }
-    json_path.write_text(json.dumps(payload, indent=2) + "\n")
-    md_path.write_text(comparison_markdown(rows, ks, recommendation, note))
+    json_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    md_path.write_text(comparison_markdown(rows, ks, recommendation, note), encoding="utf-8")
     return format_comparison(rows, ks), recommendation, json_path, md_path
