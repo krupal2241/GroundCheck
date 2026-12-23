@@ -1,0 +1,127 @@
+{
+ "title": "Harbor Point ferry article (fictional)",
+ "fictional": true,
+ "cases": [
+  {
+   "question": "What did the Harbor Point council decide?",
+   "answer": "The Harbor Point city council voted 7 to 2 to approve a new passenger ferry service. The service will start in June 2027. The council voted 9 to 0 on Tuesday. The mayor promised to cut council salaries.",
+   "intended": [
+    {
+     "claim_contains": "The Harbor Point city council voted 7 to",
+     "verdict": "supported"
+    },
+    {
+     "claim_contains": "The service will start in June 2027.",
+     "verdict": "supported"
+    },
+    {
+     "claim_contains": "The council voted 9 to 0 on Tuesday.",
+     "verdict": "contradicted"
+    },
+    {
+     "claim_contains": "The mayor promised to cut council salari",
+     "verdict": "unsupported"
+    }
+   ],
+   "expected": [
+    {
+     "claim_contains": "The Harbor Point city council voted 7 to",
+     "verdict": "supported"
+    },
+    {
+     "claim_contains": "The service will start in June 2027.",
+     "verdict": "unsupported"
+    },
+    {
+     "claim_contains": "The council voted 9 to 0 on Tuesday.",
+     "verdict": "unsupported"
+    },
+    {
+     "claim_contains": "The mayor promised to cut council salari",
+     "verdict": "unsupported"
+    }
+   ]
+  },
+  {
+   "question": "Who runs the ferry and what does it cost?",
+   "answer": "The service will be run by Tidewater Lines under a five year contract worth 3.2 million dollars. Each of the two vessels can carry 200 passengers. A one way ticket will cost 8 dollars for adults. Tidewater Lines was founded in 1998.",
+   "intended": [
+    {
+     "claim_contains": "The service will be run by Tidewater Lin",
+     "verdict": "supported"
+    },
+    {
+     "claim_contains": "Each of the two vessels can carry 200 pa",
+     "verdict": "contradicted"
+    },
+    {
+     "claim_contains": "A one way ticket will cost 8 dollars for",
+     "verdict": "supported"
+    },
+    {
+     "claim_contains": "Tidewater Lines was founded in 1998.",
+     "verdict": "unsupported"
+    }
+   ],
+   "expected": [
+    {
+     "claim_contains": "The service will be run by Tidewater Lin",
+     "verdict": "supported"
+    },
+    {
+     "claim_contains": "Each of the two vessels can carry 200 pa",
+     "verdict": "contradicted"
+    },
+    {
+     "claim_contains": "A one way ticket will cost 8 dollars for",
+     "verdict": "supported"
+    },
+    {
+     "claim_contains": "Tidewater Lines was founded in 1998.",
+     "verdict": "unsupported"
+    }
+   ]
+  },
+  {
+   "question": "What was said about the journey and the bridge?",
+   "answer": "Mayor Elena Marsh said the ferry would cut the journey to the island from 95 minutes by road to 25 minutes by water. The Mill Street bridge reopened in March. Children under 12 will travel free. The Kelp Island museum will get a new roof.",
+   "intended": [
+    {
+     "claim_contains": "Mayor Elena Marsh said the ferry would c",
+     "verdict": "supported"
+    },
+    {
+     "claim_contains": "The Mill Street bridge reopened in March",
+     "verdict": "contradicted"
+    },
+    {
+     "claim_contains": "Children under 12 will travel free.",
+     "verdict": "supported"
+    },
+    {
+     "claim_contains": "The Kelp Island museum will get a new ro",
+     "verdict": "unsupported"
+    }
+   ],
+   "expected": [
+    {
+     "claim_contains": "Mayor Elena Marsh said the ferry would c",
+     "verdict": "supported"
+    },
+    {
+     "claim_contains": "The Mill Street bridge reopened in March",
+     "verdict": "supported"
+    },
+    {
+     "claim_contains": "Children under 12 will travel free.",
+     "verdict": "supported"
+    },
+    {
+     "claim_contains": "The Kelp Island museum will get a new ro",
+     "verdict": "unsupported"
+    }
+   ]
+  }
+ ],
+ "note": "`intended` is what the author meant each claim to be (a human judgement, not a measurement). `expected` is what the offline stand-ins (fake model and checker) output; it is a smoke test of the pipeline and differs from `intended` where a lexical rule cannot reason."
+}

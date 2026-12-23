@@ -1,0 +1,119 @@
+{
+ "title": "Brightleaf Home returns and warranty policy (fictional)",
+ "fictional": true,
+ "cases": [
+  {
+   "question": "How long do I have to return an item?",
+   "answer": "You can return most items within 45 days of delivery for a full refund. Returns are free for every item, whatever the reason. Returns are accepted at any Brightleaf store.",
+   "intended": [
+    {
+     "claim_contains": "You can return most items within 45 days",
+     "verdict": "supported"
+    },
+    {
+     "claim_contains": "Returns are free for every item, whateve",
+     "verdict": "contradicted"
+    },
+    {
+     "claim_contains": "Returns are accepted at any Brightleaf s",
+     "verdict": "unsupported"
+    }
+   ],
+   "expected": [
+    {
+     "claim_contains": "You can return most items within 45 days",
+     "verdict": "supported"
+    },
+    {
+     "claim_contains": "Returns are free for every item, whateve",
+     "verdict": "unsupported"
+    },
+    {
+     "claim_contains": "Returns are accepted at any Brightleaf s",
+     "verdict": "unsupported"
+    }
+   ]
+  },
+  {
+   "question": "How much does shipping cost?",
+   "answer": "Standard shipping is free on orders of $60 or more. Orders under $60 pay a shipping fee of $9.95. Express shipping takes 2 business days and costs $14. Brightleaf has a warehouse in Canada.",
+   "intended": [
+    {
+     "claim_contains": "Standard shipping is free on orders of $",
+     "verdict": "supported"
+    },
+    {
+     "claim_contains": "Orders under $60 pay a shipping fee of $",
+     "verdict": "contradicted"
+    },
+    {
+     "claim_contains": "Express shipping takes 2 business days a",
+     "verdict": "supported"
+    },
+    {
+     "claim_contains": "Brightleaf has a warehouse in Canada.",
+     "verdict": "unsupported"
+    }
+   ],
+   "expected": [
+    {
+     "claim_contains": "Standard shipping is free on orders of $",
+     "verdict": "supported"
+    },
+    {
+     "claim_contains": "Orders under $60 pay a shipping fee of $",
+     "verdict": "contradicted"
+    },
+    {
+     "claim_contains": "Express shipping takes 2 business days a",
+     "verdict": "supported"
+    },
+    {
+     "claim_contains": "Brightleaf has a warehouse in Canada.",
+     "verdict": "unsupported"
+    }
+   ]
+  },
+  {
+   "question": "What does the warranty cover?",
+   "answer": "Every Brightleaf product carries a 2 year limited warranty. The warranty covers damage caused by misuse. Customers must send their order number and a photo of the problem. The warranty can be extended for $20 a year.",
+   "intended": [
+    {
+     "claim_contains": "Every Brightleaf product carries a 2 yea",
+     "verdict": "supported"
+    },
+    {
+     "claim_contains": "The warranty covers damage caused by mis",
+     "verdict": "contradicted"
+    },
+    {
+     "claim_contains": "Customers must send their order number a",
+     "verdict": "supported"
+    },
+    {
+     "claim_contains": "The warranty can be extended for $20 a y",
+     "verdict": "unsupported"
+    }
+   ],
+   "expected": [
+    {
+     "claim_contains": "Every Brightleaf product carries a 2 yea",
+     "verdict": "supported"
+    },
+    {
+     "claim_contains": "The warranty covers damage caused by mis",
+     "verdict": "supported"
+    },
+    {
+     "claim_contains": "Customers must send their order number a",
+     "verdict": "unsupported"
+    },
+    {
+     "claim_contains": "The warranty can be extended for $20 a y",
+     "verdict": "contradicted"
+    }
+   ]
+  }
+ ],
+ "note": "`intended` is what the author meant each claim to be (a human judgement, not a measurement). `expected` is what the offline stand-ins (fake model and checker) output; it is a smoke test of the pipeline and differs from `intended` where a lexical rule cannot reason."
+}

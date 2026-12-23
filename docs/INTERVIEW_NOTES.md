@@ -180,3 +180,100 @@ provider interface plus a disk cache and a paid-call guard is a few hundred line
 Double-label a subset for agreement; a table-aware chunker compared on recall and on
 table-misread errors; a second generator model; and confidence intervals (bootstrap) in
 the report.
+
+## "Walk me through the project" (about 3 minutes)
+
+1. **The problem (20 s).** RAG chatbots answer fluently from documents and sometimes state
+   things the documents do not say. I wanted a checker that tells you *which claim* is the
+   problem and shows the sentence that proves it.
+2. **The product (30 s).** You give it a document, a question and an answer. It splits the
+   answer into single claims, retrieves the passages for each, and labels each claim
+   supported, contradicted, unsupported or uncertain, quoting the exact line. It can also
+   give back a corrected answer with only supported claims. It runs locally: a CLI, a local
+   API, a Gradio tab and a Chrome side panel that checks selected text on any page.
+3. **How it decides (40 s).** A cascade, cheapest first: number rules when the claim has
+   figures, a fast trained checker (HHEM) next, and the local LLM judge only for what is
+   left; if nobody is sure the answer is "uncertain". A supported or contradicted verdict
+   must carry a quote that exists verbatim in the document, otherwise it is downgraded.
+4. **How I measured it (40 s).** A hand-labeled claim set from real answers of a small local
+   model over eight SEC 10-Ks, with deliberately wrong-context and no-context answers so
+   there are enough bad claims; verifiers compared on accuracy, per-class recall, latency
+   and cost; then public datasets (RAGTruth, HaluEval, LLM-AggreFact) to see generalization.
+   [MEASURED: macro-F1 on gold set], [MEASURED: p50 latency per check on the Mac].
+5. **What I would not claim (30 s).** One annotator and a small set, so wide error bars; the
+   public-data label mapping is an assumption; the cascade thresholds are provisional until
+   calibrated; the extension is untested in real Chrome until I have run it.
+6. **What I would do next (20 s).** Calibrate on more labels, add site adapters for the
+   extension, and retrain the small verifier on a larger synthetic set.
+
+## Likely tough questions, with honest answers
+
+**"How accurate is it?"**
+[MEASURED: accuracy and macro-F1 on gold set, with n and the date]. Before that exists I say
+what is true today: the code is built and tested on fakes, the measurements are queued, and
+I will not quote numbers I have not produced. Even then it is one annotator and a small set
+(docs/THREATS_TO_VALIDITY.md, sections 1 and 2), so I report differences of a few points as
+noise.
+
+**"Your labels come from one person. Why trust them?"**
+You should not trust them blindly. That is threat 2: no inter-annotator agreement, so I
+cannot say how noisy the gold labels are. I mitigated it with a written labeling guide,
+worked edge cases, an assisted-labeling switch that is off for reported numbers (anchoring),
+and by reporting how many labels were assisted. It does not replace a second annotator.
+
+**"You labeled the test set, and the questions were AI-drafted. Isn't that circular?"**
+Partly. The questions were drafted by an AI and the claims come from a 3B model, but the
+*labels* are mine and no AI wrote a gold label (the rule in docs/PLAN.md). The label mix is
+designed (extra wrong-context and no-context answers), so overall accuracy is not deployment
+accuracy; per-mode results are reported for that reason.
+
+**"MiniCheck and HHEM are binary. How can you compare them with a three-way verifier?"**
+On the binary view: supported vs not supported, where all of them compete equally. Their
+three-way scores are low by construction because they never predict contradicted, and the
+report marks those cells.
+
+**"Why a cascade and not just the best model?"**
+Cost and latency on an 8 GB fanless laptop. Numbers are free to check by rule, a small
+classifier answers most claims in milliseconds, and the LLM judge is seconds per claim, so
+it only sees what is left. Whether that trade is good is exactly what the benchmark is for:
+[MEASURED: cascade vs single verifiers, accuracy and p50/p95 latency].
+
+**"What does 'uncertain' cost you?"**
+It counts as wrong in plain accuracy; I report coverage (share of claims that got a verdict)
+and selective accuracy (accuracy on those) next to it. The thresholds are provisional
+until `calibrate-cascade` runs on at least 30, better 100, labels, and even then they are
+measured on the labels they were fitted on, which is optimistic.
+
+**"Does it generalize beyond 10-Ks?"**
+Unknown until the public-dataset runs exist ([MEASURED: balanced accuracy on RAGTruth]).
+Those datasets are response-level, the RAGTruth three-label mapping is my assumption, and
+HaluEval's hallucinations are written by ChatGPT, so they are easier than natural ones
+(docs/THREATS_TO_VALIDITY.md, "Public datasets").
+
+**"Is a local API with no password safe?"**
+It binds to 127.0.0.1 only and refuses to start otherwise. The real risk is a *web page*
+calling it, so every request is screened: the Host header must be loopback (DNS rebinding)
+and a browser Origin must be loopback or the one extension. An audit found that gap and
+fixed it (docs/AUDIT_2026-12.md, finding 1), and it caps upload sizes. Other software on
+the same computer can still call it; I would add a token before multi-user use.
+
+**"What did the audit find?"**
+Fourteen confirmed issues, four rated high: cross-origin requests to the local API,
+uploads read fully into memory, `refilter-candidates` deleting lines it could not parse,
+and a model reloaded for every document.
+Each has a regression test (docs/AUDIT_2026-12.md). I also list what I could not confirm.
+
+**"Why is the extension selection-based?"**
+Because scraping each chatbot's page is brittle and site-specific, and the point was to
+work on any page with no permissions beyond the active tab. A site adapter interface exists
+for later.
+
+**"What would break first in production?"**
+Retrieval misses (the checker only sees top-k passages, so a miss looks like "unsupported";
+the UI shows searched passages for that reason), long inputs that exceed the 512-token
+models (truncation is counted and reported), and the 3B generator's claim splitting.
+
+**"What did you cut?"**
+Authentication, multi-user support, OCR for scanned PDFs, site adapters, a second
+annotator, and any paid-model comparison (the $0 rule). They are listed in
+docs/PLAN.md and docs/THREATS_TO_VALIDITY.md.

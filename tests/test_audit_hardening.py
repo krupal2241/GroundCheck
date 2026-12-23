@@ -287,3 +287,20 @@ def test_calibrate_write_keeps_a_backup(tmp_path, gold_path):
     assert code == 0
     assert (tmp_path / "verify.yaml.bak").read_text() == before
     assert "calibrated_on" in cfg.read_text() and not (tmp_path / "verify.yaml.part").exists()
+
+
+# --- ingested tables keep their rows (found while writing examples/) ------------------------
+
+
+def test_html_and_markdown_tables_stay_tables_with_one_row_per_line():
+    html = (
+        b"<p>Intro.</p><table><tr><th>In millions</th><th>2025</th></tr>"
+        b"<tr><td>Revenue</td><td>86.4</td></tr></table><p>After.</p>"
+    )
+    doc = ingest_bytes(html, "a.html")
+    table = [c for c in doc.chunks if c.kind == "table"]
+    assert table and "Revenue | 86.4" in table[0].text.splitlines()
+    md = ingest_text("Intro.\n\n| Item | 2025 |\n|---|---|\n| Revenue | 86 |\n\nAfter.")
+    rows = [c for c in md.chunks if c.kind == "table"][0].text.splitlines()
+    assert rows == ["[TABLE]", "Item | 2025", "Revenue | 86", "[/TABLE]"]
+    assert "\n" not in doc.text and doc.locate("Revenue | 86.4") is not None  # locate still works

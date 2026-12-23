@@ -1,0 +1,127 @@
+{
+ "title": "Northwind Cascade Ltd annual report 2025 (fictional)",
+ "fictional": true,
+ "cases": [
+  {
+   "question": "How did Northwind Cascade do financially in fiscal 2025?",
+   "answer": "Revenue increased 14% to 86.4 million euros in fiscal 2025. Operating income was 12.5 million euros in fiscal 2025. Northwind Cascade paid a dividend of 2 euros per share in fiscal 2025. Northwind Cascade plans to build a factory in Poland.",
+   "intended": [
+    {
+     "claim_contains": "Revenue increased 14% to 86.4 million eu",
+     "verdict": "supported"
+    },
+    {
+     "claim_contains": "Operating income was 12.5 million euros ",
+     "verdict": "contradicted"
+    },
+    {
+     "claim_contains": "Northwind Cascade paid a dividend of 2 e",
+     "verdict": "contradicted"
+    },
+    {
+     "claim_contains": "Northwind Cascade plans to build a facto",
+     "verdict": "unsupported"
+    }
+   ],
+   "expected": [
+    {
+     "claim_contains": "Revenue increased 14% to 86.4 million eu",
+     "verdict": "supported"
+    },
+    {
+     "claim_contains": "Operating income was 12.5 million euros ",
+     "verdict": "contradicted"
+    },
+    {
+     "claim_contains": "Northwind Cascade paid a dividend of 2 e",
+     "verdict": "unsupported"
+    },
+    {
+     "claim_contains": "Northwind Cascade plans to build a facto",
+     "verdict": "unsupported"
+    }
+   ]
+  },
+  {
+   "question": "Where is the company based and how many people work there?",
+   "answer": "Northwind Cascade Ltd is headquartered in Tallinn, Estonia. Northwind Cascade employed 520 people at the end of fiscal 2025. The company sells modular water-filtration systems. Northwind Cascade was listed on the Tallinn stock exchange in 2021.",
+   "intended": [
+    {
+     "claim_contains": "Northwind Cascade Ltd is headquartered i",
+     "verdict": "supported"
+    },
+    {
+     "claim_contains": "Northwind Cascade employed 520 people at",
+     "verdict": "contradicted"
+    },
+    {
+     "claim_contains": "The company sells modular water-filtrati",
+     "verdict": "supported"
+    },
+    {
+     "claim_contains": "Northwind Cascade was listed on the Tall",
+     "verdict": "unsupported"
+    }
+   ],
+   "expected": [
+    {
+     "claim_contains": "Northwind Cascade Ltd is headquartered i",
+     "verdict": "unsupported"
+    },
+    {
+     "claim_contains": "Northwind Cascade employed 520 people at",
+     "verdict": "contradicted"
+    },
+    {
+     "claim_contains": "The company sells modular water-filtrati",
+     "verdict": "supported"
+    },
+    {
+     "claim_contains": "Northwind Cascade was listed on the Tall",
+     "verdict": "unsupported"
+    }
+   ]
+  },
+  {
+   "question": "What does management expect for fiscal 2026?",
+   "answer": "Management expects fiscal 2026 revenue growth of 8% to 10%. Gross margin rose 2% in fiscal 2025. The company plans to hire about 40 additional engineers. Management expects to open a new office in Berlin in fiscal 2026.",
+   "intended": [
+    {
+     "claim_contains": "Management expects fiscal 2026 revenue g",
+     "verdict": "supported"
+    },
+    {
+     "claim_contains": "Gross margin rose 2% in fiscal 2025.",
+     "verdict": "contradicted"
+    },
+    {
+     "claim_contains": "The company plans to hire about 40 addit",
+     "verdict": "supported"
+    },
+    {
+     "claim_contains": "Management expects to open a new office ",
+     "verdict": "unsupported"
+    }
+   ],
+   "expected": [
+    {
+     "claim_contains": "Management expects fiscal 2026 revenue g",
+     "verdict": "supported"
+    },
+    {
+     "claim_contains": "Gross margin rose 2% in fiscal 2025.",
+     "verdict": "supported"
+    },
+    {
+     "claim_contains": "The company plans to hire about 40 addit",
+     "verdict": "supported"
+    },
+    {
+     "claim_contains": "Management expects to open a new office ",
+     "verdict": "unsupported"
+    }
+   ]
+  }
+ ],
+ "note": "`intended` is what the author meant each claim to be (a human judgement, not a measurement). `expected` is what the offline stand-ins (fake model and checker) output; it is a smoke test of the pipeline and differs from `intended` where a lexical rule cannot reason."
+}

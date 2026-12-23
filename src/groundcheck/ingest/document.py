@@ -77,8 +77,9 @@ def build_document(
     text = ""
     segments = []
     for label, paragraph in paragraphs:
+        flat = " ".join(paragraph.split())  # table rows keep their line breaks in chunks only
         start = len(text) + (1 if text else 0)
-        text = f"{text} {paragraph}" if text else paragraph
+        text = f"{text} {flat}" if text else flat
         segments.append(Segment(start, len(text), label))
     if len(text) > MAX_CHARS:
         raise IngestError(
